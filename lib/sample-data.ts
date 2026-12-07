@@ -11,7 +11,20 @@ import type { Building, SampleReview } from "@/lib/types";
 
 const resident = "Fictional sample resident";
 
-export const buildings: Building[] = [
+/**
+ * Stable ids shared with supabase/migrations/*_seed_samples.sql so a
+ * sample row in the database matches the same building in demo mode.
+ */
+export const SAMPLE_BUILDING_IDS: Record<string, string> = {
+  "life-asoke": "11111111-1111-4111-8111-111111111101",
+  "lantern-house-sathorn": "11111111-1111-4111-8111-111111111102",
+  "ari-paper-court": "11111111-1111-4111-8111-111111111103",
+  "elm-walk-thonglor": "11111111-1111-4111-8111-111111111104",
+  "khlong-view": "11111111-1111-4111-8111-111111111105",
+  "riverbend-quay": "11111111-1111-4111-8111-111111111106",
+};
+
+const sampleBuildings = [
   {
     slug: "life-asoke",
     name: "Life Asoke",
@@ -520,12 +533,39 @@ export const sampleReviews: SampleReview[] = [
   },
 ];
 
+function toBuilding(building: (typeof sampleBuildings)[number]): Building {
+  const id = SAMPLE_BUILDING_IDS[building.slug];
+  if (!id) throw new Error(`Missing sample id for ${building.slug}`);
+  return {
+    id,
+    slug: building.slug,
+    name: building.name,
+    nameTh: null,
+    illustrativeName: building.illustrativeName,
+    district: building.area,
+    address: building.sampleAddress,
+    yearOpened: building.yearOpenedSample,
+    floors: building.floorsSample,
+    unitTypes: building.unitTypes,
+    amenities: building.amenities,
+    summary: building.sampleSummary,
+    transitNote: building.transitSample,
+    lat: null,
+    lng: null,
+    source: "sample",
+    sourceId: `sample/${building.slug}`,
+    attribution: null,
+    isSample: true,
+  };
+}
+
 export function listBuildings() {
-  return buildings;
+  return sampleBuildings.map(toBuilding);
 }
 
 export function getBuilding(slug: string) {
-  return buildings.find((building) => building.slug === slug) ?? null;
+  const building = sampleBuildings.find((item) => item.slug === slug);
+  return building ? toBuilding(building) : null;
 }
 
 export function listSampleReviews() {
@@ -537,5 +577,5 @@ export function getSampleReviewsForBuilding(slug: string) {
 }
 
 export function listAreas() {
-  return [...new Set(buildings.map((building) => building.area))];
+  return [...new Set(sampleBuildings.map((building) => building.area))];
 }

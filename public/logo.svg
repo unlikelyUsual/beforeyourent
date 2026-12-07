@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" role="img" aria-label="BeforeYouRent">
+  <rect width="64" height="64" rx="14" fill="#1F4D3A"/>
+  <circle cx="28" cy="28" r="17" fill="#FBF7EE"/>
+  <circle cx="28" cy="28" r="17" fill="none" stroke="#E2A33B" stroke-width="4"/>
+  <path d="M40.5 40.5 L52 52" stroke="#E2A33B" stroke-width="6" stroke-linecap="round"/>
+  <path d="M20 40 V21 L28 16 L36 21 V40 Z" fill="#1F4D3A"/>
+  <g fill="#FBF7EE">
+    <rect x="23" y="23" width="3.2" height="3.2" rx=".6"/>
+    <rect x="29.8" y="23" width="3.2" height="3.2" rx=".6"/>
+    <rect x="23" y="29" width="3.2" height="3.2" rx=".6"/>
+    <rect x="29.8" y="29" width="3.2" height="3.2" rx=".6"/>
+    <rect x="26.4" y="35" width="3.2" height="5" rx=".6"/>
+  </g>
+  <text x="78" y="41" font-family="Georgia, 'Times New Roman', serif" font-size="28" font-weight="700" fill="#1F4D3A">Before<tspan fill="#E2A33B">You</tspan>Rent</text>
+</svg>

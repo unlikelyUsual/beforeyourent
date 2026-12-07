@@ -10,20 +10,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { EVIDENCE_OPTIONS, KIND_LABEL, TENANCY_BODY, TENANCY_TITLE } from "@/lib/copy";
-import { STAY_OPTIONS } from "@/lib/copy";
+import { saveReview } from "@/app/buildings/[slug]/review/actions";
+import { DEFAULT_UNIT_TYPES, EVIDENCE_OPTIONS, KIND_LABEL, STAY_OPTIONS, TENANCY_BODY, TENANCY_TITLE } from "@/lib/copy";
 import { saveDemoReview } from "@/lib/demo-storage";
 import { RATING_FIELDS } from "@/lib/ratings";
 import { toListedDemo } from "@/lib/review-query";
 import { issuesForStep, type ReviewDraft } from "@/lib/validate-review";
-import type { Building, DemoReview, EvidenceChoice, ReviewKind } from "@/lib/types";
+import type { AppMode, Building, DemoReview, EvidenceChoice, ListedReview, ReviewKind } from "@/lib/types";
 
 const steps = ["About the stay", "Scores", "Written notes", "Demo extras", "Check and save"];
 
-function freshDraft(): ReviewDraft {
+function freshDraft(username: string | null, kind: ReviewKind = "building"): ReviewDraft {
   return {
-    kind: "building",
-    authorLabel: "",
+    kind,
+    authorLabel: username ?? "",
     stayLabel: STAY_OPTIONS[0],
     unitType: "",
     personaName: "",
@@ -47,15 +47,64 @@ function pickedRatings(draft: ReviewDraft) {
   return ratings;
 }
 
-/** Multi-step demo review. The saved result never leaves this browser. */
-export function ReviewForm({ building }: { building: Building }) {
-  const [draft, setDraft] = useState<ReviewDraft>(freshDraft);
+function draftFromReview(review: ListedReview, username: string | null): ReviewDraft {
+  return {
+    kind: review.kind,
+    authorLabel: username ?? review.authorLabel,
+    stayLabel: review.stayLabel,
+    unitType: review.unitType ?? "",
+    personaName: review.personaName ?? "",
+    personaRole: review.personaRole ?? "Agent",
+    ratings: { ...review.ratings },
+    title: review.title,
+    body: review.body,
+    pros: review.pros,
+    cons: review.cons,
+    tenancyMarkedVerified: false,
+    evidenceChoice: "none",
+    acknowledged: false,
+  };
+}
+
+type SavedState = {
+  id: string;
+  kind: ReviewKind;
+  updated: boolean;
+  preview: DemoReview;
+};
+
+/**
+ * Multi-step review.
+ * Demo mode (no Supabase) saves to localStorage.
+ * Live mode writes to Supabase under the username and never touches localStorage.
+ */
+export function ReviewForm({
+  building,
+  mode,
+  username,
+  mine,
+  initialKind,
+}: {
+  building: Building;
+  mode: AppMode;
+  username: string | null;
+  mine: ListedReview[];
+  initialKind: ReviewKind;
+}) {
+  const live = mode === "live";
+  const starting = mine.find((review) => review.kind === initialKind);
+  const [draft, setDraft] = useState<ReviewDraft>(
+    starting ? draftFromReview(starting, username) : freshDraft(username, initialKind),
+  );
   const [step, setStep] = useState(0);
   const [issues, setIssues] = useState<string[]>([]);
-  const [saved, setSaved] = useState<DemoReview | null>(null);
+  const [saved, setSaved] = useState<SavedState | null>(null);
   const [saveError, setSaveError] = useState("");
+  const [pending, setPending] = useState(false);
   const [previewName, setPreviewName] = useState<string | null>(null);
   const firstRender = useRef(true);
+  const unitTypes = building.unitTypes.length > 0 ? building.unitTypes : [...DEFAULT_UNIT_TYPES];
+  const existing = mine.find((review) => review.kind === draft.kind);
 
   useEffect(() => {
     if (firstRender.current) {
@@ -69,17 +118,23 @@ export function ReviewForm({ building }: { building: Building }) {
     setDraft((current) => ({ ...current, ...patch }));
   }
 
+  function selectKind(kind: ReviewKind) {
+    const match = mine.find((review) => review.kind === kind);
+    setDraft(match ? draftFromReview(match, username) : freshDraft(username, kind));
+    setIssues([]);
+  }
+
   function goNext() {
-    const nextIssues = issuesForStep(draft, step);
+    const nextIssues = issuesForStep(draft, step, mode);
     setIssues(nextIssues);
     if (nextIssues.length === 0) setStep((current) => Math.min(current + 1, steps.length - 1));
   }
 
-  function save() {
-    const nextIssues = issuesForStep(draft, 4);
+  async function save() {
+    const nextIssues = issuesForStep(draft, 4, mode);
     setIssues(nextIssues);
     setSaveError("");
-    if (nextIssues.length > 0) return;
+    if (nextIssues.length > 0 || pending) return;
 
     const review: DemoReview = {
       id: `demo-${crypto.randomUUID()}`,
@@ -101,12 +156,24 @@ export function ReviewForm({ building }: { building: Building }) {
       source: "browser-demo",
     };
 
+    if (live) {
+      setPending(true);
+      const result = await saveReview(building.slug, draft);
+      setPending(false);
+      if (!result.ok) {
+        setSaveError(result.message);
+        return;
+      }
+      setSaved({ id: result.id, kind: draft.kind, updated: result.updated, preview: { ...review, id: result.id } });
+      return;
+    }
+
     const result = saveDemoReview(review);
     if (!result.ok) {
       setSaveError(result.message);
       return;
     }
-    setSaved(review);
+    setSaved({ id: review.id, kind: review.kind, updated: false, preview: review });
   }
 
   if (saved) {
@@ -117,11 +184,13 @@ export function ReviewForm({ building }: { building: Building }) {
             <span className="grid size-10 place-items-center rounded-full bg-primary text-primary-foreground">
               <Check aria-hidden />
             </span>
-            <h1 className="mt-4 font-heading text-3xl">Saved in this browser only</h1>
+            <h1 className="mt-4 font-heading text-3xl">
+              {live ? (saved.updated ? "Review updated" : "Review published") : "Saved in this browser only"}
+            </h1>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              The demo review for {building.name} is in local storage on this computer. It was not uploaded, emailed,
-              or checked. Refreshing the page keeps it. Clearing site data, or the reset button under Your demo
-              reviews, removes it.
+              {live
+                ? `The review for ${building.name} is stored under the username ${username}. Your email is not shown. Saving this subject again updates the same review.`
+                : `The demo review for ${building.name} is in local storage on this computer. It was not uploaded, emailed, or checked. Refreshing the page keeps it. Clearing site data, or the reset button under Your demo reviews, removes it.`}
             </p>
             {previewName ? (
               <p className="mt-3 text-sm text-muted-foreground">
@@ -135,12 +204,12 @@ export function ReviewForm({ building }: { building: Building }) {
                 </Link>
               </Button>
               <Button asChild variant="outline" className="h-10">
-                <Link href="/demo-reviews">Your demo reviews</Link>
+                <Link href={live ? "/my-reviews" : "/demo-reviews"}>{live ? "My reviews" : "Your demo reviews"}</Link>
               </Button>
             </div>
           </div>
           <div className="mt-6">
-            <ReviewCard review={toListedDemo(saved)} />
+            <ReviewCard review={live ? { ...toListedDemo(saved.preview), source: "member", evidenceChoice: null } : toListedDemo(saved.preview)} />
           </div>
           <Button
             type="button"
@@ -148,13 +217,13 @@ export function ReviewForm({ building }: { building: Building }) {
             className="mt-4"
             onClick={() => {
               setSaved(null);
-              setDraft(freshDraft());
+              setDraft(freshDraft(username));
               setStep(0);
               setPreviewName(null);
               setIssues([]);
             }}
           >
-            Write another demo review
+            {live ? "Write another review" : "Write another demo review"}
           </Button>
         </div>
       </PageShell>
@@ -165,7 +234,7 @@ export function ReviewForm({ building }: { building: Building }) {
     id: "preview",
     buildingSlug: building.slug,
     kind: draft.kind,
-    authorLabel: draft.authorLabel.trim() || "Your nickname",
+    authorLabel: live ? username || "Your username" : draft.authorLabel.trim() || "Your nickname",
     stayLabel: draft.stayLabel,
     unitType: draft.kind === "unit" ? draft.unitType || null : null,
     personaName: draft.kind === "owner" ? draft.personaName.trim() || null : null,
@@ -197,12 +266,15 @@ export function ReviewForm({ building }: { building: Building }) {
           <Link href={`/buildings/${building.slug}`} className="underline-offset-4 hover:underline">
             {building.name}
           </Link>
-          {" · fictional sample page"}
+          {live ? (building.isSample ? " · fictional sample" : " · directory") : " · fictional sample page"}
         </p>
-        <h1 className="mt-2 font-heading text-3xl tracking-tight">Write a demo review</h1>
+        <h1 className="mt-2 font-heading text-3xl tracking-tight">
+          {live ? (existing ? "Edit your review" : "Write a review") : "Write a demo review"}
+        </h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Five short steps. The result stays in this browser. Do not include an exact unit number or a real
-          person’s name.
+          {live
+            ? `Five short steps. The review is public under ${username}. You can keep one review per subject on this building, and saving again updates it. Do not include an exact unit number or an email address.`
+            : "Five short steps. The result stays in this browser. Do not include an exact unit number or a real person’s name."}
         </p>
 
         <ol className="mt-5 flex flex-wrap gap-2" aria-label="Progress">
@@ -221,27 +293,48 @@ export function ReviewForm({ building }: { building: Building }) {
           ))}
         </ol>
 
-        <div className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-6">
-          {step === 0 ? <AboutStep building={building} draft={draft} update={update} /> : null}
+        <div className="mt-5 rounded-2xl border border-border bg-card p-4 pb-28 sm:p-6 sm:pb-24">
+          {step === 0 ? (
+            <AboutStep
+              building={building}
+              draft={draft}
+              update={update}
+              mode={mode}
+              username={username}
+              unitTypes={unitTypes}
+              onKind={selectKind}
+            />
+          ) : null}
           {step === 1 ? <ScoreStep draft={draft} update={update} /> : null}
           {step === 2 ? <NotesStep draft={draft} update={update} /> : null}
           {step === 3 ? (
-            <ExtrasStep
-              draft={draft}
-              update={update}
-              previewName={previewName}
-              onPreviewName={setPreviewName}
-            />
+            live ? (
+              <LiveNotice existing={Boolean(existing)} username={username} />
+            ) : (
+              <ExtrasStep
+                draft={draft}
+                update={update}
+                previewName={previewName}
+                onPreviewName={setPreviewName}
+              />
+            )
           ) : null}
           {step === 4 ? (
             <div className="grid gap-4">
-              <h2 className="font-heading text-xl">Check the demo review</h2>
+              <h2 className="font-heading text-xl">{live ? "Check the review" : "Check the demo review"}</h2>
               <p className="text-sm leading-6 text-muted-foreground">
-                This is how the card will look. It will be labeled as saved in this browser, on the {building.name}{" "}
-                sample page.
+                {live
+                  ? `This is how the card will look on ${building.name}. It shows your username, not your email.`
+                  : `This is how the card will look. It will be labeled as saved in this browser, on the ${building.name} sample page.`}
               </p>
-              <ReviewCard review={toListedDemo(listedPreview)} />
-              {previewName ? (
+              <ReviewCard
+                review={
+                  live
+                    ? { ...toListedDemo(listedPreview), source: "member", evidenceChoice: null, authorLabel: username || "username" }
+                    : toListedDemo(listedPreview)
+                }
+              />
+              {previewName && !live ? (
                 <p className="text-sm text-muted-foreground">
                   Filename preview “{previewName}” stays on this page only and will not be stored.
                 </p>
@@ -253,7 +346,11 @@ export function ReviewForm({ building }: { building: Building }) {
                   checked={draft.acknowledged}
                   onChange={(event) => update({ acknowledged: event.target.checked })}
                 />
-                <span>I understand this demo review stays in this browser and is not sent anywhere.</span>
+                <span>
+                  {live
+                    ? "I understand this review is public under my username and does not show my email."
+                    : "I understand this demo review stays in this browser and is not sent anywhere."}
+                </span>
               </label>
             </div>
           ) : null}
@@ -275,7 +372,7 @@ export function ReviewForm({ building }: { building: Building }) {
           ) : null}
         </div>
 
-        <div className="sticky bottom-0 mt-4 flex gap-2 border-t border-border bg-background/95 py-3 backdrop-blur">
+        <div className="sticky bottom-0 z-30 mt-4 flex gap-2 border-t border-border bg-background px-1 py-3 shadow-[0_-8px_24px_rgba(31,77,58,0.06)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {step > 0 ? (
             <Button
               type="button"
@@ -293,8 +390,8 @@ export function ReviewForm({ building }: { building: Building }) {
               <Link href={`/buildings/${building.slug}`}>Cancel</Link>
             </Button>
           )}
-          <Button type="submit" className="h-10">
-            {step === steps.length - 1 ? "Save on this browser" : "Continue"}
+          <Button type="submit" className="h-10" disabled={pending}>
+            {pending ? "Saving…" : step === steps.length - 1 ? (live ? (existing ? "Update review" : "Publish review") : "Save on this browser") : "Continue"}
           </Button>
         </div>
       </form>
@@ -302,15 +399,41 @@ export function ReviewForm({ building }: { building: Building }) {
   );
 }
 
+function LiveNotice({ existing, username }: { existing: boolean; username: string | null }) {
+  return (
+    <div className="grid gap-3">
+      <h2 className="font-heading text-xl">Before you publish</h2>
+      <p className="text-sm leading-6 text-muted-foreground">
+        The review is stored in the directory under <span className="text-foreground">{username}</span>. Readers do
+        not see your email. Documents are not uploaded, and the app does not mark a tenancy as verified.
+      </p>
+      <p className="text-sm leading-6 text-muted-foreground">
+        {existing
+          ? "You already have a review for this subject on this building. Publishing replaces that review."
+          : "You can post one review for the building, one for a unit type, and one for an owner or agent. A later save updates that same review."}
+      </p>
+    </div>
+  );
+}
+
 function AboutStep({
   building,
   draft,
   update,
+  mode,
+  username,
+  unitTypes,
+  onKind,
 }: {
   building: Building;
   draft: ReviewDraft;
   update: (patch: Partial<ReviewDraft>) => void;
+  mode: AppMode;
+  username: string | null;
+  unitTypes: string[];
+  onKind: (kind: ReviewKind) => void;
 }) {
+  const live = mode === "live";
   return (
     <div className="grid gap-5">
       <h2 className="font-heading text-xl">What are you reviewing?</h2>
@@ -321,7 +444,11 @@ function AboutStep({
             [
               ["building", "The building", "Shared spaces, staff, and the stay in general."],
               ["unit", "A unit type", "Studio, 1-bedroom, and similar. No exact unit number."],
-              ["owner", "An owner or agent", "Use a fictional label. This is not a complaint form."],
+              [
+                "owner",
+                "An owner or agent",
+                live ? "Name who you dealt with. This is not a background check." : "Use a fictional label. This is not a complaint form.",
+              ],
             ] as const
           ).map(([value, label, detail]) => (
             <label key={value} className="flex gap-2 rounded-xl border border-border px-3 py-2 text-sm">
@@ -330,7 +457,7 @@ function AboutStep({
                 name="kind"
                 value={value}
                 checked={draft.kind === value}
-                onChange={() => update({ kind: value as ReviewKind })}
+                onChange={() => onKind(value)}
               />
               <span>
                 <span className="font-medium">{label}</span>
@@ -341,19 +468,25 @@ function AboutStep({
         </div>
       </fieldset>
 
-      <div className="grid gap-1.5">
-        <Label htmlFor="author-label">Nickname to show on this browser</Label>
-        <Input
-          id="author-label"
-          value={draft.authorLabel}
-          onChange={(event) => update({ authorLabel: event.target.value })}
-          autoComplete="off"
-          maxLength={40}
-          placeholder="Alex"
-          className="h-10"
-        />
-        <p className="text-xs text-muted-foreground">Stored only in this browser. A first name or nickname is enough.</p>
-      </div>
+      {live ? (
+        <p className="text-sm text-muted-foreground">
+          Shown publicly as <span className="font-medium text-foreground">{username}</span>. Your email stays private.
+        </p>
+      ) : (
+        <div className="grid gap-1.5">
+          <Label htmlFor="author-label">Nickname to show on this browser</Label>
+          <Input
+            id="author-label"
+            value={draft.authorLabel}
+            onChange={(event) => update({ authorLabel: event.target.value })}
+            autoComplete="off"
+            maxLength={40}
+            placeholder="Alex"
+            className="h-10"
+          />
+          <p className="text-xs text-muted-foreground">Stored only in this browser. A first name or nickname is enough.</p>
+        </div>
+      )}
 
       <fieldset>
         <legend className="text-sm font-medium">How long was the stay in this demo?</legend>
@@ -377,10 +510,11 @@ function AboutStep({
         <fieldset>
           <legend className="text-sm font-medium">Unit type</legend>
           <p className="mt-1 text-xs text-muted-foreground">
-            This form does not ask for an exact unit number. Pick a type from the {building.name} sample.
+            This form does not ask for an exact unit number. Pick a type
+            {building.unitTypes.length > 0 ? ` from the ${building.name} list` : ""}.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {building.unitTypes.map((type) => (
+            {unitTypes.map((type) => (
               <label key={type} className="flex items-center gap-2 rounded-full border border-border px-3 py-1.5 text-sm">
                 <input
                   type="radio"
@@ -416,7 +550,7 @@ function AboutStep({
             </div>
           </fieldset>
           <div className="grid gap-1.5">
-            <Label htmlFor="persona-name">Fictional {draft.personaRole.toLowerCase()} label</Label>
+            <Label htmlFor="persona-name">{live ? draft.personaRole : `Fictional ${draft.personaRole.toLowerCase()} label`}</Label>
             <Input
               id="persona-name"
               value={draft.personaName}
@@ -427,7 +561,9 @@ function AboutStep({
               className="h-10"
             />
             <p className="text-xs text-muted-foreground">
-              Invent a label. Do not enter a real person’s name. This prototype is not a place to publish a complaint.
+              {live
+                ? "Use the name you knew them by. Do not add a phone number, an email, or an exact unit number."
+                : "Invent a label. Do not enter a real person’s name. This prototype is not a place to publish a complaint."}
             </p>
           </div>
         </div>

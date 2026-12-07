@@ -1,0 +1,42 @@
+# Weekly OpenStreetMap import. Does not scrape Google Maps.
+# Add repository secrets NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
+# before the scheduled run can write to the database.
+# Manual dispatch can do a dry run that only uploads JSON.
+
+name: Import OSM buildings
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Write JSON only. Does not write to Supabase.
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 3 * * 1"
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Import buildings
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm run import:buildings -- --dry-run --out data/osm-buildings.json
+          else
+            npm run import:buildings
+          fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.dry_run }}
+        with:
+          name: osm-buildings
+          path: data/osm-buildings.json

@@ -36,6 +36,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-brand-amber: var(--brand-amber);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -56,8 +57,10 @@
   --card-foreground: oklch(0.28 0.025 250);
   --popover: oklch(0.995 0.004 90);
   --popover-foreground: oklch(0.28 0.025 250);
-  --primary: oklch(0.4 0.055 168);
+  /* Logo green #1F4D3A and amber #E2A33B, shared with public/logo-mark.svg. */
+  --primary: #1f4d3a;
   --primary-foreground: oklch(0.98 0.01 90);
+  --brand-amber: #e2a33b;
   --secondary: oklch(0.94 0.014 85);
   --secondary-foreground: oklch(0.32 0.03 250);
   --muted: oklch(0.945 0.012 85);
@@ -67,7 +70,7 @@
   --destructive: oklch(0.55 0.14 30);
   --border: oklch(0.88 0.014 80);
   --input: oklch(0.86 0.014 80);
-  --ring: oklch(0.4 0.055 168);
+  --ring: #1f4d3a;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -91,8 +94,9 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --primary: #d7efe4;
+  --primary-foreground: #1f4d3a;
+  --brand-amber: #e2a33b;
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
