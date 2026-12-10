@@ -8,6 +8,12 @@ export const APP_NAME = "BeforeYouRent";
 export const FICTIONAL_BANNER =
   "Fictional demo data. Life Asoke is an illustrative name only. Ratings, review text, counts, unit notes, owner and agent personas, amenities, and addresses were invented for this prototype.";
 
+export const LIVE_BANNER =
+  "Directory locations come from OpenStreetMap. Cards marked Fictional sample were invented. Public reviews show a username, never an email.";
+
+/** Offered when a building record has no unit types of its own. */
+export const DEFAULT_UNIT_TYPES = ["Studio", "1-bedroom", "2-bedroom", "3-bedroom"] as const;
+
 export const TENANCY_TITLE = "Tenancy marked verified";
 
 export const TENANCY_BODY =

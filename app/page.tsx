@@ -1,13 +1,32 @@
 import type { Metadata } from "next";
 import { BuildingExplorer } from "@/components/building-explorer";
-import { listAreas, listBuildings, listSampleReviews } from "@/lib/sample-data";
+import { loadDirectory } from "@/lib/catalog";
+import { getAppMode } from "@/lib/supabase/env";
 
-export const metadata: Metadata = {
-  title: "Explore sample buildings",
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const mode = getAppMode();
+  return { title: mode === "demo" ? "Explore sample buildings" : "Explore buildings" };
+}
+
+type HomeProps = {
+  searchParams: Promise<{ q?: string; district?: string }>;
 };
 
-export default function HomePage() {
+export default async function HomePage({ searchParams }: HomeProps) {
+  const { q, district } = await searchParams;
+  const directory = await loadDirectory({ query: q, district });
   return (
-    <BuildingExplorer buildings={listBuildings()} sampleReviews={listSampleReviews()} areas={listAreas()} />
+    <BuildingExplorer
+      mode={directory.mode}
+      buildings={directory.buildings}
+      sampleReviews={directory.sampleReviews}
+      stats={directory.stats}
+      districts={directory.districts}
+      initialQuery={q ?? ""}
+      initialDistrict={district ?? "all"}
+      total={directory.total}
+    />
   );
 }

@@ -13,7 +13,9 @@ export default function HowThisDemoWorksPage() {
       <article className="max-w-2xl">
         <h1 className="font-heading text-4xl tracking-tight">How this demo works</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          BeforeYouRent is a clickable prototype. It has no account, no database, and no upload service.
+          Without Supabase env vars, BeforeYouRent is a local demo: sample buildings and reviews stay in this
+          browser. With Supabase configured, sign-in is real, the directory comes from the database, and a review is
+          saved under your username.
         </p>
 
         <h2 className="mt-8 font-heading text-2xl">What you can do</h2>
@@ -41,10 +43,13 @@ export default function HowThisDemoWorksPage() {
           that page. The file is not read, uploaded, stored, or sent.
         </p>
 
-        <h2 className="mt-8 font-heading text-2xl">Where a demo review goes</h2>
+        <h2 className="mt-8 font-heading text-2xl">Where a review goes</h2>
         <p className="mt-3 text-sm leading-6">
-          New reviews use the browser’s localStorage key <code>beforeyourent.demoReviews.v1</code>. Another computer
-          will not see them. Sample notes shipped with the app are unaffected by Reset.
+          In the demo, new reviews use the browser’s localStorage key <code>beforeyourent.demoReviews.v1</code>.
+          Another computer will not see them. When Supabase is configured, that browser store is not used. The review
+          is inserted or updated in the database, linked to your profile and the building, and listed on My reviews.
+          Readers see your username, not your email. You can keep one review per building for each subject: the
+          building, a unit type, or an owner or agent. Saving again edits that review.
         </p>
 
         <h2 className="mt-8 font-heading text-2xl">Empty and missing pages</h2>

@@ -3,20 +3,38 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { DemoBanner } from "@/components/demo-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { getViewer } from "@/lib/auth";
 import { APP_NAME } from "@/lib/copy";
+import { getAppMode } from "@/lib/supabase/env";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: {
-    default: APP_NAME,
-    template: `%s · ${APP_NAME}`,
-  },
-  description:
-    "A local prototype for reading fictional sample rental notes and trying a demo review form. Not a live review service.",
-  robots: { index: false, follow: false },
-};
+const description =
+  "Read a Bangkok building before you rent. Separate notes for the building, the unit type, and the owner or agent.";
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export async function generateMetadata(): Promise<Metadata> {
+  const mode = getAppMode();
+  return {
+    metadataBase: new URL("http://localhost:3000"),
+    title: {
+      default: APP_NAME,
+      template: `%s · ${APP_NAME}`,
+    },
+    description:
+      mode === "demo"
+        ? "A local prototype for reading fictional sample rental notes and trying a demo review form. Not a live review service."
+        : description,
+    robots: { index: false, follow: false },
+    openGraph: {
+      title: APP_NAME,
+      description,
+      siteName: APP_NAME,
+    },
+  };
+}
+
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const viewer = await getViewer();
+
   return (
     <html lang="en">
       <body className="antialiased">
@@ -26,13 +44,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </a>
           <div className="flex min-h-dvh flex-col">
             <div className="sticky top-0 z-40">
-              <SiteHeader />
-              <DemoBanner />
+              <SiteHeader mode={viewer.mode} username={viewer.username} signedIn={viewer.userId !== null} />
+              <DemoBanner mode={viewer.mode} />
             </div>
             <main id="main" className="flex-1">
               {children}
             </main>
-            <SiteFooter />
+            <SiteFooter mode={viewer.mode} />
           </div>
         </TooltipProvider>
       </body>

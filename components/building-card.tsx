@@ -2,6 +2,8 @@ import Link from "next/link";
 import { MapPin } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FictionalStamp } from "@/components/fictional-stamp";
+import { Badge } from "@/components/ui/badge";
+import { districtLabel, displaySummary } from "@/lib/buildings";
 import { formatScore } from "@/lib/format";
 import type { Building } from "@/lib/types";
 
@@ -9,11 +11,18 @@ type BuildingCardProps = {
   building: Building;
   score: number | null;
   sampleCount: number;
-  demoCount: number;
+  browserCount: number;
+  memberCount: number;
 };
 
-/** One building in the searchable sample list. */
-export function BuildingCard({ building, score, sampleCount, demoCount }: BuildingCardProps) {
+/** One building in the directory or the sample list. */
+export function BuildingCard({ building, score, sampleCount, browserCount, memberCount }: BuildingCardProps) {
+  const notes = [
+    sampleCount > 0 ? `${sampleCount} fictional sample ${sampleCount === 1 ? "note" : "notes"}` : null,
+    browserCount > 0 ? `${browserCount} saved in this browser` : null,
+    memberCount > 0 ? `${memberCount} member ${memberCount === 1 ? "review" : "reviews"}` : null,
+  ].filter((line): line is string => Boolean(line));
+
   return (
     <Link
       href={`/buildings/${building.slug}`}
@@ -22,25 +31,27 @@ export function BuildingCard({ building, score, sampleCount, demoCount }: Buildi
       <Card className="h-full bg-card transition hover:ring-foreground/20">
         <CardHeader>
           <div className="flex flex-wrap gap-2">
-            <FictionalStamp />
+            {building.isSample ? <FictionalStamp /> : <Badge variant="outline">OpenStreetMap</Badge>}
             {building.illustrativeName ? <FictionalStamp>Illustrative name</FictionalStamp> : null}
           </div>
           <CardTitle className="font-heading text-xl">{building.name}</CardTitle>
+          {building.nameTh && building.nameTh !== building.name ? (
+            <p className="text-sm text-muted-foreground">{building.nameTh}</p>
+          ) : null}
           <p className="flex items-center gap-1 text-sm text-muted-foreground">
             <MapPin className="size-3.5" aria-hidden />
-            Sample area: {building.area}
+            {building.isSample ? `Sample area: ${building.district}` : districtLabel(building)}
           </p>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
-          <p className="text-sm leading-6 text-muted-foreground">{building.sampleSummary}</p>
+          <p className="text-sm leading-6 text-muted-foreground">{displaySummary(building)}</p>
           <p className="mt-auto text-sm">
             <span className="font-heading text-2xl tabular-nums text-foreground">{formatScore(score)}</span>
-            <span className="text-muted-foreground"> building score from sample notes</span>
+            <span className="text-muted-foreground">
+              {memberCount > 0 || browserCount > 0 ? " building score" : " building score from sample notes"}
+            </span>
           </p>
-          <p className="text-xs text-muted-foreground">
-            {sampleCount} fictional sample {sampleCount === 1 ? "note" : "notes"}
-            {demoCount > 0 ? ` · ${demoCount} saved in this browser` : ""}
-          </p>
+          <p className="text-xs text-muted-foreground">{notes.length > 0 ? notes.join(" · ") : "No notes yet"}</p>
         </CardContent>
       </Card>
     </Link>

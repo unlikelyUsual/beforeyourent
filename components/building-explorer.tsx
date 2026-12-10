@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { BuildingCard } from "@/components/building-card";
 import { EmptyState } from "@/components/empty-state";
@@ -10,35 +11,62 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DIRECTORY_PAGE_SIZE, type BuildingStats } from "@/lib/directory";
 import { averageOverall } from "@/lib/review-query";
 import { useDemoStore } from "@/lib/use-demo-store";
-import type { Building, SampleReview } from "@/lib/types";
+import type { AppMode, Building, SampleReview } from "@/lib/types";
 
 type SortKey = "name" | "score" | "count";
 
 type BuildingExplorerProps = {
+  mode: AppMode;
   buildings: Building[];
   sampleReviews: SampleReview[];
-  areas: string[];
+  stats: Record<string, BuildingStats>;
+  districts: string[];
+  initialQuery: string;
+  initialDistrict: string;
+  total: number;
 };
 
-/** Search, neighborhood filter, and sort for the sample building list. */
-export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingExplorerProps) {
+/** Search, district filter, and sort. Demo mode filters in the browser. Live mode asks the database. */
+export function BuildingExplorer({
+  mode,
+  buildings,
+  sampleReviews,
+  stats,
+  districts,
+  initialQuery,
+  initialDistrict,
+  total,
+}: BuildingExplorerProps) {
+  const router = useRouter();
   const store = useDemoStore();
-  const [query, setQuery] = useState("");
-  const [area, setArea] = useState("all");
+  const live = mode === "live";
+  const [query, setQuery] = useState(initialQuery);
+  const [area, setArea] = useState(initialDistrict || "all");
   const [sort, setSort] = useState<SortKey>("name");
 
   const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = live ? "" : query.trim().toLowerCase();
     const next = buildings
-      .filter((building) => (area === "all" ? true : building.area === area))
+      .filter((building) => (live || area === "all" ? true : building.district === area))
       .filter((building) => {
         if (!needle) return true;
-        const haystack = `${building.name} ${building.area} ${building.sampleSummary}`.toLowerCase();
+        const haystack = `${building.name} ${building.nameTh ?? ""} ${building.district} ${building.summary}`.toLowerCase();
         return haystack.includes(needle);
       })
       .map((building) => {
+        if (live) {
+          const stat = stats[building.id] ?? { score: null, sampleCount: 0, memberCount: 0 };
+          return {
+            building,
+            score: stat.score,
+            sampleCount: stat.sampleCount,
+            browserCount: 0,
+            memberCount: stat.memberCount,
+          };
+        }
         const samples = sampleReviews.filter((review) => review.buildingSlug === building.slug);
         const demos = store.reviews.filter((review) => review.buildingSlug === building.slug);
         const buildingLevel = [...samples, ...demos].filter((review) => review.kind === "building");
@@ -46,37 +74,47 @@ export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingEx
           building,
           score: averageOverall(buildingLevel),
           sampleCount: samples.length,
-          demoCount: demos.length,
+          browserCount: demos.length,
+          memberCount: 0,
         };
       });
 
     next.sort((a, b) => {
       if (sort === "name") return a.building.name.localeCompare(b.building.name);
-      if (sort === "count") return b.sampleCount + b.demoCount - (a.sampleCount + a.demoCount);
+      const countA = a.sampleCount + a.browserCount + a.memberCount;
+      const countB = b.sampleCount + b.browserCount + b.memberCount;
+      if (sort === "count") return countB - countA;
       return (b.score ?? -1) - (a.score ?? -1) || a.building.name.localeCompare(b.building.name);
     });
     return next;
-  }, [area, buildings, query, sampleReviews, sort, store.reviews]);
+  }, [area, buildings, live, query, sampleReviews, sort, stats, store.reviews]);
 
   const filtersActive = query.trim().length > 0 || area !== "all" || sort !== "name";
 
   return (
     <PageShell>
       <section className="hero-wash rounded-3xl border border-border px-5 py-8 sm:px-8 sm:py-10">
-        <p className="text-sm font-medium text-primary">Sample rental research</p>
+        <p className="text-sm font-medium text-primary">{live ? "Bangkok rental research" : "Sample rental research"}</p>
         <h1 className="mt-2 max-w-2xl font-heading text-4xl tracking-tight text-foreground sm:text-5xl">
           Read the building before the lease.
         </h1>
         <p className="mt-3 max-w-2xl text-base leading-7 text-muted-foreground">
-          Search the sample set, open a building, and read separate notes for the building, a unit type, and a
-          fictional owner or agent. Start with the Life Asoke page if you want the fullest example.
+          {live
+            ? "Search named residential buildings, then read separate notes for the building, a unit type, and an owner or agent."
+            : "Search the sample set, open a building, and read separate notes for the building, a unit type, and a fictional owner or agent. Start with the Life Asoke page if you want the fullest example."}
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
-          <Button asChild className="h-10 px-4">
-            <Link href="/buildings/life-asoke">Open the Life Asoke sample</Link>
-          </Button>
-          <Button asChild variant="outline" className="h-10 px-4">
-            <Link href="/how-this-demo-works">What is real in this demo</Link>
+          {live ? (
+            <Button asChild variant="outline" className="h-10 px-4">
+              <Link href="/suggest-building">Suggest a missing building</Link>
+            </Button>
+          ) : (
+            <Button asChild className="h-10 px-4">
+              <Link href="/buildings/life-asoke">Open the Life Asoke sample</Link>
+            </Button>
+          )}
+          <Button asChild variant={live ? "default" : "outline"} className="h-10 px-4">
+            <Link href="/how-this-demo-works">{live ? "How reviews work" : "What is real in this demo"}</Link>
           </Button>
         </div>
       </section>
@@ -86,32 +124,39 @@ export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingEx
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
+          if (live) {
+            const params = new URLSearchParams();
+            if (query.trim()) params.set("q", query.trim());
+            if (area !== "all") params.set("district", area);
+            router.push(params.size ? `/?${params}` : "/");
+            return;
+          }
           document.getElementById("building-results")?.focus();
         }}
       >
         <div className="grid gap-1.5">
-          <Label htmlFor="building-search">Search sample buildings</Label>
+          <Label htmlFor="building-search">{live ? "Search buildings" : "Search sample buildings"}</Label>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="building-search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Try Life Asoke, Ari, or pool"
+              placeholder={live ? "Name, Thai name, or district" : "Try Life Asoke, Ari, or pool"}
               className="h-10 pl-8"
               type="search"
             />
           </div>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="area-filter">Sample area</Label>
+          <Label htmlFor="area-filter">{live ? "District" : "Sample area"}</Label>
           <Select value={area} onValueChange={setArea}>
             <SelectTrigger id="area-filter" className="h-10 w-full">
-              <SelectValue placeholder="All sample areas" />
+              <SelectValue placeholder={live ? "All districts" : "All sample areas"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All sample areas</SelectItem>
-              {areas.map((item) => (
+              <SelectItem value="all">{live ? "All districts" : "All sample areas"}</SelectItem>
+              {districts.map((item) => (
                 <SelectItem key={item} value={item}>
                   {item}
                 </SelectItem>
@@ -137,13 +182,13 @@ export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingEx
         </Button>
       </form>
 
-      {store.status === "unavailable" ? (
+      {!live && store.status === "unavailable" ? (
         <p className="mt-4 text-sm text-muted-foreground" role="status">
           This browser did not allow local storage. You can still browse the fictional samples. A demo review
           cannot be saved until storage is available.
         </p>
       ) : null}
-      {store.status === "unreadable" ? (
+      {!live && store.status === "unreadable" ? (
         <p className="mt-4 text-sm text-destructive" role="alert">
           Demo reviews saved in this browser could not be read. Use Your demo reviews to reset them.
         </p>
@@ -151,7 +196,9 @@ export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingEx
 
       <div className="mt-5 flex items-center justify-between gap-3">
         <h2 id="building-results" tabIndex={-1} className="font-heading text-2xl outline-none">
-          {rows.length} sample {rows.length === 1 ? "building" : "buildings"}
+          {live
+            ? `${rows.length} of ${total} ${total === 1 ? "building" : "buildings"}`
+            : `${rows.length} sample ${rows.length === 1 ? "building" : "buildings"}`}
         </h2>
         {filtersActive ? (
           <Button
@@ -161,29 +208,47 @@ export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingEx
               setQuery("");
               setArea("all");
               setSort("name");
+              if (live) router.push("/");
             }}
           >
             Clear search
           </Button>
         ) : null}
       </div>
+      {live && total > DIRECTORY_PAGE_SIZE ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Showing the first {DIRECTORY_PAGE_SIZE}. Search to narrow the list.
+        </p>
+      ) : null}
 
       {rows.length === 0 ? (
         <div className="mt-4">
           <EmptyState
-            title="No sample building matches"
-            body="Try a shorter word, or clear the search. The list only includes the invented buildings shipped with this prototype. Searching for zzzz is a reliable way to see this empty state."
+            title={live ? "No building matches" : "No sample building matches"}
+            body={
+              live
+                ? "Try a shorter name or another district. If the building is missing, suggest it for review."
+                : "Try a shorter word, or clear the search. The list only includes the invented buildings shipped with this prototype. Searching for zzzz is a reliable way to see this empty state."
+            }
             action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setQuery("");
-                  setArea("all");
-                }}
-              >
-                Clear search
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setQuery("");
+                    setArea("all");
+                    if (live) router.push("/");
+                  }}
+                >
+                  Clear search
+                </Button>
+                {live ? (
+                  <Button asChild>
+                    <Link href="/suggest-building">Suggest a building</Link>
+                  </Button>
+                ) : null}
+              </div>
             }
           />
         </div>
@@ -195,7 +260,8 @@ export function BuildingExplorer({ buildings, sampleReviews, areas }: BuildingEx
                 building={row.building}
                 score={row.score}
                 sampleCount={row.sampleCount}
-                demoCount={row.demoCount}
+                browserCount={row.browserCount}
+                memberCount={row.memberCount}
               />
             </li>
           ))}

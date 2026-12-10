@@ -1,28 +1,25 @@
-# BeforeYouRent prototype
+# BeforeYouRent
 
-A local Next.js prototype for browsing fictional rental notes and submitting a demo review that stays in the browser. Life Asoke is an illustrative building name only. Ratings, review text, counts, unit notes, owner and agent personas, amenities, and addresses in the app were invented.
+A Next.js app for reading Bangkok rental notes. Buildings, unit types, and owners or agents are rated separately. Exact unit numbers are not collected, and a public review shows a username, never an email.
 
-This folder is the source to keep on your Mac, for example at:
+Two ways to run it:
 
-`/Users/prabhat/Documents/Side Projects/beforeyourent`
+- **Demo mode.** Leave the Supabase env vars unset. The six fictional buildings and their notes come from `lib/sample-data.ts`. A review you submit stays in this browser’s localStorage.
+- **Live mode.** Add the env vars below. Sign-in is real (email link or Google). Buildings and reviews are read from Supabase. A review is saved in the database, linked to your profile and the building. localStorage is not used.
 
-There is no account, database, upload, payment, or public deployment in this prototype.
+Life Asoke is an illustrative name in the sample set. The other five sample buildings, and every sample review, were invented. Rows imported from OpenStreetMap are real names and locations contributed by OpenStreetMap editors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 
 ## Prerequisites
 
 - Node.js 20 or newer
-- npm 10 or newer (npm 10 ships with recent Node 20)
-
-Check with:
+- npm 10 or newer
 
 ```bash
 node -v
 npm -v
 ```
 
-## Run it locally
-
-From this folder:
+## Run the demo (no database)
 
 ```bash
 npm ci
@@ -31,8 +28,6 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Other scripts:
-
 ```bash
 npm run lint
 npm run typecheck
@@ -40,65 +35,99 @@ npm run build
 npm start
 ```
 
-`npm start` serves the production build and also uses port 3000 unless you pass `-p`.
+`npm start` serves the production build on port 3000 unless you pass `-p`.
 
-Fonts are system fonts. The app does not load a remote font or a remote image, so a build does not need Google Fonts. `npm ci` does need network access to install packages from the lockfile.
-
-## Click through
+Click through:
 
 1. Search the sample list. Try “Life”, an area such as “Ari”, or “zzzz” for the empty search.
-2. Open **Life Asoke**. Use the Building, Units, and Owners & agents tabs. Change sort and the minimum score.
+2. Open **Life Asoke**. Use the Building, Units, and Owners tabs. Change sort and the minimum score.
 3. Choose **Write a demo review** and finish the five steps. The success screen says the note was saved in this browser only.
 4. Open **Your demo reviews**, then **Reset all demo reviews** to clear localStorage.
 
-The header menu is the mobile navigation under the desktop breakpoint.
+## Connect Supabase
 
-## Demo limitations
+1. Create a project at [supabase.com](https://supabase.com).
+2. In the dashboard, open **SQL Editor**. Run the files in `supabase/migrations/` **in order**:
+   1. `20251207180000_init.sql` — tables, Row Level Security, the one-review-per-subject rule
+   2. `20251207180001_seed_samples.sql` — the fictional buildings, marked `is_sample`
+   
+   Or, with the [Supabase CLI](https://supabase.com/docs/guides/cli): `npx supabase link` then `npx supabase db push`.
+3. Copy `.env.example` to `.env.local` and fill in:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (only the import script uses this)
+   
+   Find the URL and keys under **Project Settings → API**. The service role key bypasses Row Level Security. Do not prefix it with `NEXT_PUBLIC_` and do not put it in client code.
+4. Restart `npm run dev`. Next.js reads `.env.local` at startup, and `NEXT_PUBLIC_` values are also baked in at build time.
+5. **Authentication → URL configuration**
+   - Site URL: `http://localhost:3000`
+   - Redirect URLs: `http://localhost:3000/auth/callback`
+6. **Authentication → Providers**
+   - Email: leave it on. Magic links use the “Magic Link” email template. The free SMTP has a low rate limit. Open the link in the same browser you requested it from.
+   - Google: create an OAuth client in Google Cloud. The authorized redirect URI Google needs is `https://YOUR_PROJECT.supabase.co/auth/v1/callback`. Paste the client id and secret into the Google provider in Supabase.
 
-- All shipped scores and stories are fictional sample data. They are not visits, listings, or complaints about real people.
-- “Tenancy marked verified” is a simulated label. The app does not check a lease, an identity, or the text of a review.
-- The attachment step offers placeholders. A chosen file is not read, uploaded, stored, or sent. Only the placeholder choice is saved with a demo review.
-- Exact unit numbers are not collected. Unit notes use types such as “1-bedroom”.
-- Demo reviews you submit are stored in `localStorage` under `beforeyourent.demoReviews.v1` on that browser. They are not on a server. Another browser, or a cleared site storage, will not show them.
-- There is no auth, Supabase, email, payment, or tracking.
-- Search, tabs, filters, and saving a review need JavaScript. The fictional copy is still in the page HTML.
+Sign in from the header. The first time, you pick a unique username. That username is what reviews show. The email stays in Supabase Auth and is not copied into `profiles` or `reviews`.
 
-## Architecture and files
+Posting a review requires sign-in. The review route is blocked in `middleware.ts` and checked again on the server. Each member can have one review per building per subject (the building, a unit type, or an owner or agent). Saving again updates that row. **My reviews** lists them across buildings.
 
-```text
-app/layout.tsx                         Header, fictional-data banner, footer
-app/page.tsx                           Building search and list
-app/buildings/[slug]/page.tsx          Building detail and review tabs
-app/buildings/[slug]/review/page.tsx   Demo review form
-app/demo-reviews/page.tsx              Reviews saved in this browser, plus reset
-app/how-this-demo-works/page.tsx       Plain-language limits of the demo
-app/not-found.tsx                      Unknown building or path
-app/error.tsx                          Recoverable page error
-components/building-explorer.tsx       Search, area filter, sort
-components/building-detail.tsx         Facts and the three tabs
-components/review-list.tsx             Per-tab filters and sort
-components/review-form.tsx             Five-step submission and success state
-components/demo-reviews-panel.tsx      localStorage list and reset
-components/ui/                         shadcn components (button, card, tabs, dialog, …)
-lib/sample-data.ts                     Invented buildings and reviews
-lib/demo-storage.ts                    localStorage read, save, remove, reset
-lib/validate-review.ts                 Form checks, including exact unit numbers
-lib/ratings.ts                         Score fields for each review type
-lib/copy.ts                            Shared fictional-data and tenancy wording
+### Import buildings from OpenStreetMap
+
+Do not scrape Google Maps. The importer queries the public Overpass API for named residential buildings in the Bangkok admin area (`building=apartments|residential|condominium|dormitory`, similar `building:use` tags, and named `landuse=residential`). It sends a User-Agent, retries when Overpass is busy, and falls back to four tiles with a pause if the single query fails.
+
+```bash
+# Writes data/osm-buildings.json and does not touch the database.
+npm run import:buildings:dry
+
+# Upserts into buildings with source = 'osm'. Needs the service role key.
+npm run import:buildings
 ```
 
-Sample reviews and browser reviews share one card (`components/review-card.tsx`). The card badge shows which source you are looking at.
+The upsert key is `(source, source_id)`, so running it again updates the same rows. Each row stores the attribution `© OpenStreetMap contributors (ODbL)`. The footer shows © OpenStreetMap contributors.
 
-## A later Supabase path
+`.github/workflows/import-buildings.yml` can run the import on demand, or every Monday. Add the two secrets `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the GitHub repository first. The manual run has a dry-run option.
 
-Not built here. A later version could replace the local pieces like this:
+A later “add a building” box could use the **Google Places API** (Autocomplete) and store only the `place_id` plus the fields that request is allowed to cache. That is not scraping, and it is not built here. Missing buildings can be suggested from **Suggest a building**; an admin approves one in the SQL editor:
 
-| Prototype | Later service |
-| --- | --- |
-| `lib/sample-data.ts` | `buildings` and published `reviews` read with the Supabase client |
-| `lib/demo-storage.ts` | `reviews` insert after sign-in, instead of localStorage |
-| Tenancy checkbox | A private `tenancy_checks` row. Do not let the writer turn the public badge on |
-| Filename preview | A private Storage bucket after auth. Do not put documents on a public URL |
-| No exact unit field | Keep it that way in the table. Store unit type only on public reviews |
+```sql
+select public.approve_building_suggestion('suggestion-uuid-here');
+```
 
-Suggested tables: `buildings`, `reviews` (kind, ratings jsonb, text, unit_type, fictional or real author id), and private tables for evidence and tenancy checks. Row level security would decide who can read a public review versus a document. That work needs a project URL and a key, which this prototype does not use.
+That function is granted to `service_role` only, so a member cannot approve their own suggestion.
+
+## What is stored
+
+| Table | Who can read | Who can write |
+| --- | --- | --- |
+| `profiles` | Anyone (username only) | The signed-in user, their own row |
+| `buildings` | Anyone | Nobody with the anon key. The importer uses the service role |
+| `reviews` | Anyone | The author can insert, update, and delete their own rows |
+| `building_suggestions` | Anyone | The author, and only while the status is `pending` |
+
+`reviews.building_id` references `buildings`. `reviews.user_id` references `profiles`. Both are indexed. Unit and owner reviews still point at the building. There is no column for an exact unit number. A unique index allows one non-sample review per user, building, and subject.
+
+Sample rows have `is_sample = true` and a null `user_id`. They are fiction so the pages work before the import.
+
+## Files
+
+```text
+app/layout.tsx                         Header, banner, footer
+app/page.tsx                           Building search
+app/buildings/[slug]/page.tsx          Building detail
+app/buildings/[slug]/review/page.tsx   Review form (demo or database)
+app/my-reviews/page.tsx                Signed-in member’s reviews
+app/login/page.tsx                     Email link and Google
+app/account/username/page.tsx          First-sign-in username
+app/auth/callback/route.ts             Finishes sign-in
+app/suggest-building/page.tsx          Missing-building suggestion
+middleware.ts                          Session refresh and review-route guard
+lib/sample-data.ts                     Fictional buildings, used when env vars are missing
+lib/demo-storage.ts                    localStorage, demo mode only
+lib/catalog.ts                         Supabase reads, with the demo fallback
+lib/supabase/                          Browser client, server client, middleware helper
+supabase/migrations/                   SQL, including Row Level Security and the sample seed
+scripts/import-buildings-osm.ts        OpenStreetMap import
+public/logo-mark.svg                   Icon
+public/logo.svg                        Full lockup (the header draws the wordmark in HTML)
+```
+
+The header uses `public/logo-mark.svg` next to the name set in the site’s serif heading font. Green `#1F4D3A` and amber `#E2A33B` are the `--primary` and `--brand-amber` theme tokens. `app/icon.svg` is the favicon. `app/apple-icon.tsx` and `app/opengraph-image.tsx` draw the same mark for the home screen and link previews.

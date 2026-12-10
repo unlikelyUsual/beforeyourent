@@ -5,7 +5,7 @@
  */
 
 import { RATING_FIELDS } from "@/lib/ratings";
-import type { EvidenceChoice, ReviewKind } from "@/lib/types";
+import type { AppMode, EvidenceChoice, ReviewKind } from "@/lib/types";
 
 const EXACT_UNIT =
   /\b(?:units?|rooms?|apts?|apartments?|flats?)\s*(?:no\.?|number|#)?\s*\d{2,5}\b|#\s*\d{3,5}\b/i;
@@ -31,28 +31,41 @@ export function textMentionsExactUnit(value: string) {
   return EXACT_UNIT.test(value);
 }
 
-export function issuesForStep(draft: ReviewDraft, step: number) {
+const EMAIL = /\S+@\S+\.\S+/;
+
+export function issuesForStep(draft: ReviewDraft, step: number, mode: AppMode = "demo") {
   const issues: string[] = [];
 
   if (step === 0) {
-    if (draft.authorLabel.trim().length < 2) {
-      issues.push("Add a short nickname to show on this browser.");
-    }
-    if (draft.authorLabel.trim().length > 40) {
-      issues.push("Keep the nickname under 40 characters.");
+    // Live reviews are signed with the profile username. The server ignores
+    // any nickname typed here, so the field is not required.
+    if (mode === "demo") {
+      if (draft.authorLabel.trim().length < 2) {
+        issues.push("Add a short nickname to show on this browser.");
+      }
+      if (draft.authorLabel.trim().length > 40) {
+        issues.push("Keep the nickname under 40 characters.");
+      }
     }
     if (!draft.stayLabel) {
-      issues.push("Choose how long the sample stay was.");
+      issues.push(mode === "live" ? "Choose how long you stayed." : "Choose how long the sample stay was.");
     }
     if (draft.kind === "unit" && !draft.unitType) {
       issues.push("Choose a unit type. Exact unit numbers are not collected.");
     }
     if (draft.kind === "owner") {
       if (draft.personaName.trim().length < 2) {
-        issues.push("Add a fictional owner or agent label, such as Sample agent A.");
+        issues.push(
+          mode === "live"
+            ? "Add the owner or agent name you dealt with."
+            : "Add a fictional owner or agent label, such as Sample agent A.",
+        );
       }
       if (draft.personaName.trim().length > 40) {
-        issues.push("Keep the fictional label under 40 characters.");
+        issues.push("Keep the name under 40 characters.");
+      }
+      if (mode === "live" && draft.personaName.includes("@")) {
+        issues.push("Leave email addresses out of the owner or agent name.");
       }
     }
   }
@@ -78,13 +91,29 @@ export function issuesForStep(draft: ReviewDraft, step: number) {
 
     const combined = `${draft.title}\n${draft.body}\n${draft.pros}\n${draft.cons}\n${draft.personaName}`;
     if (textMentionsExactUnit(combined)) {
-      issues.push("Remove exact unit numbers. This demo only keeps unit types such as 1-bedroom.");
+      issues.push(
+        mode === "live"
+          ? "Remove exact unit numbers. Reviews only keep a unit type such as 1-bedroom."
+          : "Remove exact unit numbers. This demo only keeps unit types such as 1-bedroom.",
+      );
+    }
+    if (mode === "live" && EMAIL.test(combined)) {
+      issues.push("Leave email addresses out of the public review.");
     }
   }
 
   if (step === 4 && !draft.acknowledged) {
-    issues.push("Confirm that this demo review stays in this browser.");
+    issues.push(
+      mode === "live"
+        ? "Confirm this review can be shown publicly under your username."
+        : "Confirm that this demo review stays in this browser.",
+    );
   }
 
   return issues;
+}
+
+/** Every step that can block a save. Step 3 (extras) has no checks. */
+export function issuesForDraft(draft: ReviewDraft, mode: AppMode = "demo") {
+  return [0, 1, 2, 4].flatMap((step) => issuesForStep(draft, step, mode));
 }
