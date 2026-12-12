@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { buildingSearchScore, searchWords } from "@/lib/building-search";
 import { DIRECTORY_PAGE_SIZE, type BuildingStats } from "@/lib/directory";
 import { averageOverall } from "@/lib/review-query";
 import { useDemoStore } from "@/lib/use-demo-store";
@@ -48,14 +49,10 @@ export function BuildingExplorer({
   const [sort, setSort] = useState<SortKey>("name");
 
   const rows = useMemo(() => {
-    const needle = live ? "" : query.trim().toLowerCase();
+    const words = live ? [] : searchWords(query);
     const next = buildings
       .filter((building) => (live || area === "all" ? true : building.district === area))
-      .filter((building) => {
-        if (!needle) return true;
-        const haystack = `${building.name} ${building.nameTh ?? ""} ${building.district} ${building.summary}`.toLowerCase();
-        return haystack.includes(needle);
-      })
+      .filter((building) => buildingSearchScore(building, words) > 0)
       .map((building) => {
         if (live) {
           const stat = stats[building.id] ?? { score: null, sampleCount: 0, memberCount: 0 };
@@ -181,6 +178,12 @@ export function BuildingExplorer({
           Search
         </Button>
       </form>
+      {live ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Press Search. Part of a name is enough, so Life asok can find Life Asoke. Results come from buildings already
+          imported from OpenStreetMap.
+        </p>
+      ) : null}
 
       {!live && store.status === "unavailable" ? (
         <p className="mt-4 text-sm text-muted-foreground" role="status">
@@ -227,7 +230,9 @@ export function BuildingExplorer({
             title={live ? "No building matches" : "No sample building matches"}
             body={
               live
-                ? "Try a shorter name or another district. If the building is missing, suggest it for review."
+                ? total === 0 && query.trim().length === 0
+                  ? "No OpenStreetMap buildings are loaded yet. On your computer run npm run import:buildings, then search again. The six fictional samples are not used once Supabase is connected."
+                  : "Nothing matched that name. Try one word, such as Life or Asoke. Only buildings already imported from OpenStreetMap can appear here."
                 : "Try a shorter word, or clear the search. The list only includes the invented buildings shipped with this prototype. Searching for zzzz is a reliable way to see this empty state."
             }
             action={
