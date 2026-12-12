@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { BuildingCard } from "@/components/building-card";
+import { OsmSuggestions } from "@/components/osm-suggestions";
 import { EmptyState } from "@/components/empty-state";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -139,10 +140,19 @@ export function BuildingExplorer({
               id="building-search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={live ? "Name, Thai name, or district" : "Try Life Asoke, Ari, or pool"}
+              placeholder={live ? "Start typing a building name" : "Try Life Asoke, Ari, or pool"}
               className="h-10 pl-8"
               type="search"
+              autoComplete="off"
+              role="combobox"
+              aria-expanded={live && query.trim().length >= 2}
+              aria-controls="osm-suggestions"
             />
+            {live ? (
+              <div id="osm-suggestions">
+                <OsmSuggestions query={query} />
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="grid gap-1.5">
@@ -180,8 +190,8 @@ export function BuildingExplorer({
       </form>
       {live ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          Press Search. Part of a name is enough, so Life asok can find Life Asoke. Results come from buildings already
-          imported from OpenStreetMap.
+          Suggestions appear as you type and come from OpenStreetMap. Choose one to save that building and open it.
+          Search still filters buildings already saved here.
         </p>
       ) : null}
 
