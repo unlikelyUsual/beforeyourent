@@ -5,6 +5,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { avatarFromAuthMetadata } from "@/lib/avatar";
 import { safeNextPath } from "@/lib/safe-next";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -40,11 +41,23 @@ export async function GET(request: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.redirect(new URL("/login?error=auth", url.origin));
 
-  const { data: profile } = await supabase.from("profiles").select("username").eq("id", user.id).maybeSingle();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("username, avatar_url")
+    .eq("id", user.id)
+    .maybeSingle();
   if (!profile?.username) {
     const dest = new URL("/account/username", url.origin);
     dest.searchParams.set("next", next);
     return NextResponse.redirect(dest);
+  }
+
+  // Keep Google (or other provider) avatars available for reviews once Gmail sign-in is on.
+  if (!profile.avatar_url) {
+    const avatarUrl = avatarFromAuthMetadata(user.user_metadata);
+    if (avatarUrl) {
+      await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", user.id).is("avatar_url", null);
+    }
   }
 
   return NextResponse.redirect(new URL(next, url.origin));

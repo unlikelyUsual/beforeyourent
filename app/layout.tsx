@@ -43,7 +43,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           </a>
           <div className="flex min-h-dvh flex-col">
             <div className="sticky top-0 z-40">
-              <SiteHeader mode={viewer.mode} username={viewer.username} signedIn={viewer.userId !== null} />
+              <SiteHeader
+                mode={viewer.mode}
+                username={viewer.username}
+                avatarUrl={viewer.avatarUrl}
+                signedIn={viewer.userId !== null}
+              />
             </div>
             <main id="main" className="flex-1">
               {children}

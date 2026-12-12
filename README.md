@@ -47,11 +47,27 @@ Click through:
 ## Connect Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the dashboard, open **SQL Editor**. Run the files in `supabase/migrations/` **in order**:
-   1. `20251207180000_init.sql` — tables, Row Level Security, the one-review-per-subject rule
-   2. `20251207180001_seed_samples.sql` — the fictional buildings, marked `is_sample`
-   
-   Or, with the [Supabase CLI](https://supabase.com/docs/guides/cli): `npx supabase link` then `npx supabase db push`.
+2. Apply SQL migrations (pick one path):
+
+   **Automatic (recommended).** Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then:
+
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npm run db:status   # shows which migration files are already on the remote
+   npm run db:push     # runs only the new ones
+   ```
+
+   `db push` compares files in `supabase/migrations/` to the remote `supabase_migrations` table and applies anything missing. It does not re-run migrations that already succeeded.
+
+   On GitHub, the workflow `.github/workflows/supabase-migrate.yml` does the same check-and-push when migration files land on `main` (or when you run it by hand). Add these repository secrets first:
+
+   - `SUPABASE_ACCESS_TOKEN` — [Account → Access Tokens](https://supabase.com/dashboard/account/tokens)
+   - `SUPABASE_PROJECT_ID` — Project Settings → General → Reference ID
+   - `SUPABASE_DB_PASSWORD` — Project Settings → Database → Database password
+
+   **Manual.** In the dashboard SQL Editor, run the files in `supabase/migrations/` **in order** (including later files such as `osm_import_state` and `building_images_and_avatars`).
+
 3. Copy `.env.example` to `.env.local` and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -81,11 +97,13 @@ npm run import:buildings:dry
 # One full pass. Asks Overpass for the whole city. Needs the service role key.
 npm run import:buildings
 
-# One polite batch, then stop. Run this once a day. It resumes where it stopped.
+# One polite batch, then stop. It resumes where it stopped.
 npm run import:buildings:daily
 ```
 
-Before the batch command, run `supabase/migrations/20251211120000_osm_import_state.sql` in the SQL editor. That table is the checkpoint. Each run asks Overpass for one square of Bangkok, writes at most 200 buildings, and saves the rest of that square for the next run. The same OpenStreetMap id is updated, not inserted twice. A different id with the same name within 60 metres is skipped. When the 42 squares are done, the next run starts at the first square and refreshes them. `--reset` starts over. `--max-buildings 100` changes the per-run cap.
+Before the batch command, run `supabase/migrations/20251211120000_osm_import_state.sql` and `supabase/migrations/20251212140000_building_images_and_avatars.sql` in the SQL editor (or let `npm run db:push` / the migrate Action apply them). The first table is the import checkpoint. The second adds `buildings.image_url` (from OSM photo tags) and `profiles.avatar_url` (ready for Google profile photos). Each run asks Overpass for one square of Bangkok, writes at most 200 buildings, and saves the rest of that square for the next run. The same OpenStreetMap id is updated, not inserted twice. A different id with the same name within 60 metres is skipped. When the 42 squares are done, the next run starts at the first square and refreshes them. `--reset` starts over. `--max-buildings 100` changes the per-run cap.
+
+The landing page map is centered on Bangkok and pins the latest buildings that have coordinates. Labels prefer English. Click a pin for the name and average building score. Pins use a building-shaped marker; when OSM provided an `image` or Wikimedia Commons tag, that photo is stored on the row and shown on the pin.
 
 The upsert key is `(source, source_id)`, so running it again updates the same rows. Each row stores the attribution `© OpenStreetMap contributors (ODbL)`. The footer shows © OpenStreetMap contributors.
 
@@ -103,7 +121,7 @@ That function is granted to `service_role` only, so a member cannot approve thei
 
 | Table | Who can read | Who can write |
 | --- | --- | --- |
-| `profiles` | Anyone (username only) | The signed-in user, their own row |
+| `profiles` | Anyone (username + optional avatar) | The signed-in user, their own row |
 | `buildings` | Anyone | Nobody with the anon key. The importer uses the service role |
 | `reviews` | Anyone | The author can insert, update, and delete their own rows |
 | `building_suggestions` | Anyone | The author, and only while the status is `pending` |

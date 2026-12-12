@@ -39,6 +39,15 @@ export type DirectoryData = {
 /** How many rows to pull before ranking. The page still shows DIRECTORY_PAGE_SIZE. */
 const SEARCH_FETCH = 200;
 
+/** Recent mapped buildings for the landing map. */
+const MAP_FETCH = 48;
+
+const BUILDING_COLUMNS =
+  "id, slug, name, name_th, address_line, street, subdistrict, district, province, postcode, lat, lng, image_url, source, source_id, attribution, is_sample, illustrative_name, year_opened, floors, unit_types, amenities, summary, transit_note";
+
+const REVIEW_COLUMNS =
+  "id, author_label, kind, stay_label, unit_type, persona_name, persona_role, ratings, title, body, pros, cons, tenancy_marked_verified, is_sample, sample_helpful_marks, created_at, profiles ( username, avatar_url )";
+
 const SEARCH_COLUMNS = ["name", "name_th", "district", "address_line", "summary"] as const;
 
 /** The `.or()` filter is a raw PostgREST string, so reserved characters are removed. */
@@ -81,13 +90,10 @@ export async function loadDirectory(filters: { query?: string; district?: string
   const supabase = await createClient();
   const words = searchWords(filters.query ?? "");
   const district = (filters.district ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 80);
-  const columns =
-    "id, slug, name, name_th, address_line, street, subdistrict, district, province, postcode, lat, lng, source, source_id, attribution, is_sample, illustrative_name, year_opened, floors, unit_types, amenities, summary, transit_note";
-
   const runSearch = (withPrefix: boolean) => {
     let request = supabase
       .from("buildings")
-      .select(columns, { count: "exact" })
+      .select(BUILDING_COLUMNS, { count: "exact" })
       .order("name", { ascending: true })
       .limit(words.length > 0 ? SEARCH_FETCH : DIRECTORY_PAGE_SIZE);
     const clauses = searchClauses(words, withPrefix);
@@ -180,13 +186,46 @@ export async function getBuildingBySlug(slug: string): Promise<Building | null> 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("buildings")
-    .select(
-      "id, slug, name, name_th, address_line, street, subdistrict, district, province, postcode, lat, lng, source, source_id, attribution, is_sample, illustrative_name, year_opened, floors, unit_types, amenities, summary, transit_note",
-    )
+    .select(BUILDING_COLUMNS)
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw new Error(`Could not load that building: ${error.message}`);
   return data ? mapBuildingRow(data) : null;
+}
+
+export type MapDirectoryBuilding = {
+  building: Building;
+  score: number | null;
+};
+
+/** Latest buildings that have coordinates, for the landing map pins. */
+export async function loadMapBuildings(): Promise<MapDirectoryBuilding[]> {
+  if (getAppMode() === "demo") {
+    const buildings = listBuildings().filter(
+      (building) => typeof building.lat === "number" && typeof building.lng === "number",
+    );
+    return buildings.map((building) => {
+      const reviews = getSampleReviewsForBuilding(building.slug).filter((review) => review.kind === "building");
+      return { building, score: averageOverall(reviews) };
+    });
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("buildings")
+    .select(BUILDING_COLUMNS)
+    .not("lat", "is", null)
+    .not("lng", "is", null)
+    .order("updated_at", { ascending: false })
+    .limit(MAP_FETCH);
+  if (error) throw new Error(`Could not load map buildings: ${error.message}`);
+
+  const buildings = (data ?? []).map((row) => mapBuildingRow(row));
+  const stats = await statsForBuildings(buildings.map((building) => building.id));
+  return buildings.map((building) => ({
+    building,
+    score: stats[building.id]?.score ?? null,
+  }));
 }
 
 export async function getReviewsForBuilding(building: Building): Promise<ListedReview[]> {
@@ -197,9 +236,7 @@ export async function getReviewsForBuilding(building: Building): Promise<ListedR
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("reviews")
-    .select(
-      "id, author_label, kind, stay_label, unit_type, persona_name, persona_role, ratings, title, body, pros, cons, tenancy_marked_verified, is_sample, sample_helpful_marks, created_at",
-    )
+    .select(REVIEW_COLUMNS)
     .eq("building_id", building.id)
     .order("created_at", { ascending: false });
   if (error) throw new Error(`Could not load reviews: ${error.message}`);
@@ -218,9 +255,7 @@ export async function getMyReviewsForBuilding(userId: string, building: Building
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("reviews")
-    .select(
-      "id, author_label, kind, stay_label, unit_type, persona_name, persona_role, ratings, title, body, pros, cons, tenancy_marked_verified, is_sample, sample_helpful_marks, created_at",
-    )
+    .select(REVIEW_COLUMNS)
     .eq("user_id", userId)
     .eq("building_id", building.id)
     .eq("is_sample", false);
@@ -233,7 +268,7 @@ export async function getMyReviews(userId: string): Promise<MyReview[]> {
   const { data, error } = await supabase
     .from("reviews")
     .select(
-      "id, author_label, kind, stay_label, unit_type, persona_name, persona_role, ratings, title, body, pros, cons, tenancy_marked_verified, is_sample, sample_helpful_marks, created_at, buildings ( slug, name )",
+      "id, author_label, kind, stay_label, unit_type, persona_name, persona_role, ratings, title, body, pros, cons, tenancy_marked_verified, is_sample, sample_helpful_marks, created_at, profiles ( username, avatar_url ), buildings ( slug, name )",
     )
     .eq("user_id", userId)
     .order("created_at", { ascending: false });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { BrandLockup } from "@/components/brand-lockup";
+import { UserAvatar } from "@/components/user-avatar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "cn";
@@ -41,10 +42,12 @@ function SignOutButton({ className }: { className?: string }) {
 export function SiteHeader({
   mode,
   username,
+  avatarUrl,
   signedIn,
 }: {
   mode: AppMode;
   username: string | null;
+  avatarUrl: string | null;
   signedIn: boolean;
 }) {
   const pathname = usePathname();
@@ -75,6 +78,7 @@ export function SiteHeader({
             {mode === "live" ? (
               signedIn ? (
                 <span className="ml-1 flex items-center gap-2">
+                  <UserAvatar name={username ?? "Member"} src={avatarUrl} />
                   <span className="max-w-40 truncate text-sm text-foreground">{username}</span>
                   <SignOutButton />
                 </span>
@@ -90,6 +94,7 @@ export function SiteHeader({
             <div className="flex items-center gap-2 md:hidden">
               {signedIn ? (
                 <>
+                  <UserAvatar name={username ?? "Member"} src={avatarUrl} />
                   <span className="max-w-24 truncate text-sm text-foreground">{username}</span>
                   <SignOutButton />
                 </>

@@ -1,6 +1,7 @@
 import { FictionalStamp } from "@/components/fictional-stamp";
 import { StarRating } from "@/components/star-rating";
 import { TenancyDialog } from "@/components/tenancy-dialog";
+import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { KIND_LABEL, evidenceLabel } from "@/lib/copy";
 import { formatDisplayDate } from "@/lib/format";
@@ -29,21 +30,26 @@ export function ReviewCard({ review }: { review: ListedReview }) {
         {review.tenancyMarkedVerified ? <TenancyDialog /> : null}
       </div>
 
-      <h3 className="mt-3 font-heading text-xl text-foreground">{review.title}</h3>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {review.authorLabel}
-        {" · "}
-        {review.stayLabel}
-        {review.unitType ? ` · ${review.unitType}` : ""}
-        {review.personaName
-          ? member
-            ? ` · ${review.personaRole}: ${review.personaName}`
-            : ` · Fictional ${review.personaRole?.toLowerCase()}: ${review.personaName}`
-          : ""}
-        {" · "}
-        {formatDisplayDate(review.createdAt)}
-        {savedHere ? " · entered on this browser" : ""}
-      </p>
+      <div className="mt-3 flex items-start gap-3">
+        <UserAvatar name={review.authorLabel} src={review.authorAvatarUrl} size="md" />
+        <div className="min-w-0">
+          <h3 className="font-heading text-xl text-foreground">{review.title}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">{review.authorLabel}</span>
+            {" · "}
+            {review.stayLabel}
+            {review.unitType ? ` · ${review.unitType}` : ""}
+            {review.personaName
+              ? member
+                ? ` · ${review.personaRole}: ${review.personaName}`
+                : ` · Fictional ${review.personaRole?.toLowerCase()}: ${review.personaName}`
+              : ""}
+            {" · "}
+            {formatDisplayDate(review.createdAt)}
+            {savedHere ? " · entered on this browser" : ""}
+          </p>
+        </div>
+      </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <StarRating label="Overall" value={review.ratings.overall ?? 0} />

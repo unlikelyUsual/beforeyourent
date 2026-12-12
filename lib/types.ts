@@ -42,6 +42,11 @@ export type Building = {
   transitNote: string;
   lat: number | null;
   lng: number | null;
+  /**
+   * Optional photo URL from OpenStreetMap (`image` / Wikimedia Commons).
+   * Null when the OSM row has no image tag.
+   */
+  imageUrl: string | null;
   source: BuildingSource;
   /** `sample/life-asoke`, `way/123`, or `suggestion/<uuid>`. */
   sourceId: string | null;
@@ -57,6 +62,8 @@ export type ReviewCore = {
   kind: ReviewKind;
   /** Public byline. A username, or the fictional sample label. Never an email. */
   authorLabel: string;
+  /** Profile avatar when the author has one. Missing or null for samples and older rows. */
+  authorAvatarUrl?: string | null;
   stayLabel: string;
   unitType: string | null;
   personaName: string | null;
@@ -106,4 +113,5 @@ export type Viewer = {
   mode: AppMode;
   userId: string | null;
   username: string | null;
+  avatarUrl: string | null;
 };

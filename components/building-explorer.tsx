@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { BuildingCard } from "@/components/building-card";
+import { BuildingsMap, type MapBuildingPin } from "@/components/buildings-map";
 import { OsmSuggestField } from "@/components/osm-suggest-field";
 import { EmptyState } from "@/components/empty-state";
 import { PageShell } from "@/components/page-shell";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { buildingSearchScore, searchWords } from "@/lib/building-search";
+import type { MapDirectoryBuilding } from "@/lib/catalog";
 import { DIRECTORY_PAGE_SIZE, type BuildingStats } from "@/lib/directory";
 import { averageOverall } from "@/lib/review-query";
 import { useDemoStore } from "@/lib/use-demo-store";
@@ -23,6 +25,7 @@ type SortKey = "name" | "score" | "count";
 type BuildingExplorerProps = {
   mode: AppMode;
   buildings: Building[];
+  mapBuildings: MapDirectoryBuilding[];
   sampleReviews: SampleReview[];
   stats: Record<string, BuildingStats>;
   districts: string[];
@@ -35,6 +38,7 @@ type BuildingExplorerProps = {
 export function BuildingExplorer({
   mode,
   buildings,
+  mapBuildings,
   sampleReviews,
   stats,
   districts,
@@ -48,6 +52,22 @@ export function BuildingExplorer({
   const [query, setQuery] = useState(initialQuery);
   const [area, setArea] = useState(initialDistrict || "all");
   const [sort, setSort] = useState<SortKey>("name");
+
+  const mapPins = useMemo((): MapBuildingPin[] => {
+    return mapBuildings.flatMap(({ building, score }) => {
+      if (typeof building.lat !== "number" || typeof building.lng !== "number") return [];
+      return [
+        {
+          slug: building.slug,
+          name: building.name,
+          lat: building.lat,
+          lng: building.lng,
+          imageUrl: building.imageUrl,
+          score,
+        },
+      ];
+    });
+  }, [mapBuildings]);
 
   const rows = useMemo(() => {
     const words = live ? [] : searchWords(query);
@@ -113,6 +133,15 @@ export function BuildingExplorer({
           )}
         </div>
       </section>
+
+      <BuildingsMap
+        buildings={mapPins}
+        caption={
+          live
+            ? "Latest buildings around Bangkok. Labels prefer English. Click a pin for the name, score, and reviews."
+            : "Sample pins around Bangkok. Labels prefer English. Click a pin for the name, score, and reviews."
+        }
+      />
 
       <form
         className="mt-6 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-[1fr_12rem_12rem_auto] sm:items-end"

@@ -28,7 +28,18 @@ export function BuildingCard({ building, score, sampleCount, browserCount, membe
       href={`/buildings/${building.slug}`}
       className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <Card className="h-full bg-card transition hover:ring-foreground/20">
+      <Card className="h-full overflow-hidden bg-card transition hover:ring-foreground/20">
+        {building.imageUrl ? (
+          // OSM / Wikimedia URLs are not on a fixed host list for next/image.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={building.imageUrl}
+            alt=""
+            className="aspect-[16/9] w-full object-cover"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+          />
+        ) : null}
         <CardHeader>
           <div className="flex flex-wrap gap-2">
             {building.isSample ? <FictionalStamp /> : <Badge variant="outline">OpenStreetMap</Badge>}
