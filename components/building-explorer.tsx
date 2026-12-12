@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { BuildingCard } from "@/components/building-card";
+import { OsmSuggestField } from "@/components/osm-suggest-field";
 import { EmptyState } from "@/components/empty-state";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -131,20 +132,31 @@ export function BuildingExplorer({
           document.getElementById("building-results")?.focus();
         }}
       >
-        <div className="grid gap-1.5">
-          <Label htmlFor="building-search">{live ? "Search buildings" : "Search sample buildings"}</Label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="building-search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={live ? "Name, Thai name, or district" : "Try Life Asoke, Ari, or pool"}
-              className="h-10 pl-8"
-              type="search"
-            />
+        {live ? (
+          <OsmSuggestField
+            id="building-search"
+            label="Search buildings"
+            placeholder="Start typing a building name"
+            value={query}
+            onValueChange={setQuery}
+            onPlaceSelected={(place) => router.push(`/buildings/${place.slug}`)}
+          />
+        ) : (
+          <div className="grid gap-1.5">
+            <Label htmlFor="building-search">Search sample buildings</Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="building-search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Try Life Asoke, Ari, or pool"
+                className="h-10 pl-8"
+                type="search"
+              />
+            </div>
           </div>
-        </div>
+        )}
         <div className="grid gap-1.5">
           <Label htmlFor="area-filter">{live ? "District" : "Sample area"}</Label>
           <Select value={area} onValueChange={setArea}>
@@ -180,8 +192,8 @@ export function BuildingExplorer({
       </form>
       {live ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          Press Search. Part of a name is enough, so Life asok can find Life Asoke. Results come from buildings already
-          imported from OpenStreetMap.
+          Suggestions appear as you type and come from OpenStreetMap. Choose one to save that building and open it.
+          Search still filters buildings already saved here.
         </p>
       ) : null}
 
