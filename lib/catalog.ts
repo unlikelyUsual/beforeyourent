@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAppMode } from "@/lib/supabase/env";
 import { toListedSample } from "@/lib/review-query";
 import { averageOverall } from "@/lib/review-query";
+import { buildingSearchScore, searchWords } from "@/lib/building-search";
 import { DIRECTORY_PAGE_SIZE, type BuildingStats } from "@/lib/directory";
 import type { AppMode, Building, ListedReview, SampleReview } from "@/lib/types";
 
@@ -35,9 +36,32 @@ export type DirectoryData = {
   total: number;
 };
 
+/** How many rows to pull before ranking. The page still shows DIRECTORY_PAGE_SIZE. */
+const SEARCH_FETCH = 200;
+
+const SEARCH_COLUMNS = ["name", "name_th", "district", "address_line", "summary"] as const;
+
 /** The `.or()` filter is a raw PostgREST string, so reserved characters are removed. */
 function escapeIlike(value: string) {
-  return value.replace(/[%_\\,().":]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return value.replace(/[%_\\,().":*]/g, "").trim().slice(0, 40);
+}
+
+function searchClauses(words: string[], withPrefix: boolean) {
+  const clauses: string[] = [];
+  for (const word of words) {
+    const safe = escapeIlike(word);
+    if (safe.length < 2) continue;
+    for (const column of SEARCH_COLUMNS) {
+      clauses.push(`${column}.ilike."%${safe}%"`);
+    }
+    // "asok" is the start of "Asoke", so a whole-phrase ilike would miss it.
+    if (withPrefix && /^[a-z0-9]+$/i.test(safe) && safe.length >= 3) {
+      const pattern = `(^|[^[:alnum:]])${safe}`;
+      clauses.push(`name.imatch."${pattern}"`);
+      clauses.push(`name_th.imatch."${pattern}"`);
+    }
+  }
+  return clauses;
 }
 
 export async function loadDirectory(filters: { query?: string; district?: string }): Promise<DirectoryData> {
@@ -55,36 +79,46 @@ export async function loadDirectory(filters: { query?: string; district?: string
   }
 
   const supabase = await createClient();
-  const queryText = escapeIlike(filters.query ?? "");
+  const words = searchWords(filters.query ?? "");
   const district = (filters.district ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 80);
+  const columns =
+    "id, slug, name, name_th, address_line, street, subdistrict, district, province, postcode, lat, lng, source, source_id, attribution, is_sample, illustrative_name, year_opened, floors, unit_types, amenities, summary, transit_note";
 
-  let request = supabase
-    .from("buildings")
-    .select(
-      "id, slug, name, name_th, address_line, street, subdistrict, district, province, postcode, lat, lng, source, source_id, attribution, is_sample, illustrative_name, year_opened, floors, unit_types, amenities, summary, transit_note",
-      { count: "exact" },
-    )
-    .order("name", { ascending: true })
-    .limit(DIRECTORY_PAGE_SIZE);
+  const runSearch = (withPrefix: boolean) => {
+    let request = supabase
+      .from("buildings")
+      .select(columns, { count: "exact" })
+      .order("name", { ascending: true })
+      .limit(words.length > 0 ? SEARCH_FETCH : DIRECTORY_PAGE_SIZE);
+    const clauses = searchClauses(words, withPrefix);
+    if (clauses.length > 0) request = request.or(clauses.join(","));
+    if (district && district !== "all") request = request.eq("district", district);
+    return request;
+  };
 
-  if (queryText) {
-    const pattern = `%${queryText}%`;
-    const columns = ["name", "name_th", "district", "address_line", "summary"];
-    request = request.or(columns.map((column) => `${column}.ilike."${pattern}"`).join(","));
+  const districtsRequest = supabase.from("building_districts").select("district").order("district");
+  const [firstSearch, districtsResult] = await Promise.all([runSearch(true), districtsRequest]);
+  let { data, error, count } = firstSearch;
+  if (error && words.length > 0) {
+    const retry = await runSearch(false);
+    data = retry.data;
+    error = retry.error;
+    count = retry.count;
   }
-  if (district && district !== "all") {
-    request = request.eq("district", district);
-  }
-
-  const [{ data, error, count }, districtsResult] = await Promise.all([
-    request,
-    supabase.from("building_districts").select("district").order("district"),
-  ]);
 
   if (error) throw new Error(`Could not load buildings: ${error.message}`);
   if (districtsResult.error) throw new Error(`Could not load districts: ${districtsResult.error.message}`);
 
-  const buildings = (data ?? []).map((row) => mapBuildingRow(row));
+  let buildings = (data ?? []).map((row) => mapBuildingRow(row));
+  if (words.length > 0) {
+    buildings = buildings
+      .map((building) => ({ building, score: buildingSearchScore(building, words) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || a.building.name.localeCompare(b.building.name))
+      .slice(0, DIRECTORY_PAGE_SIZE)
+      .map((item) => item.building);
+    count = buildings.length;
+  }
   const stats = await statsForBuildings(buildings.map((building) => building.id));
   const districts = (districtsResult.data ?? [])
     .map((row) => (row && typeof row.district === "string" ? row.district : ""))

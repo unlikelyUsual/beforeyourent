@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { DemoBanner } from "@/components/demo-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getViewer } from "@/lib/auth";
@@ -45,7 +44,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           <div className="flex min-h-dvh flex-col">
             <div className="sticky top-0 z-40">
               <SiteHeader mode={viewer.mode} username={viewer.username} signedIn={viewer.userId !== null} />
-              <DemoBanner mode={viewer.mode} />
             </div>
             <main id="main" className="flex-1">
               {children}
