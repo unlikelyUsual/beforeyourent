@@ -7,8 +7,16 @@
  *
  * Usage:
  *   npm run import:buildings -- --dry-run
- *   npm run import:buildings -- --dry-run --out data/osm-buildings.json
+ *   npm run import:buildings:daily
+ *   npm run import:buildings:daily -- --max-buildings 200
+ *   npm run import:buildings:daily -- --reset
  *   npm run import:buildings
+ *
+ * `--daily` asks Overpass for one grid square, writes at most
+ * `--max-buildings` rows (default 200), and saves the rest for the next
+ * run. The place it stopped is the row in `osm_import_state`. When the
+ * grid is finished, the next run starts again at the first square and
+ * refreshes those rows.
  *
  * The real import needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
  * (from the environment, .env.local, or .env). The service role bypasses
@@ -19,7 +27,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { OSM_ATTRIBUTION, OSM_LICENSE } from "../lib/buildings";
+import { isSamePlace, type Place } from "../lib/osm/duplicates";
 import { dedupeBuildings, normalizeElement, type NormalizedBuilding, type OsmElement } from "../lib/osm/normalize";
+import { bangkokTiles, tileOwnsPoint, type MapTile } from "../lib/osm/tiles";
 
 const USER_AGENT = "BeforeYouRent/0.1 (Bangkok residential directory; OpenStreetMap ODbL import)";
 /** Tried in order. The second is used only after the first has failed its retries. */
@@ -31,25 +41,45 @@ const OVERPASS_URLS = [
 const BANGKOK_AREA_ID = 3_600_092_277;
 const BUILDING_TAGS = "^(apartments|residential|condominium|dormitory)$";
 
+const DEFAULT_BATCH = 200;
+const STATE_ID = "bangkok";
+
+type BuildingRow = ReturnType<typeof publicRow>;
+
 type Args = {
   dryRun: boolean;
+  daily: boolean;
+  reset: boolean;
+  maxBuildings: number;
   outPath: string | null;
 };
 
 function parseArgs(argv: string[]): Args {
   let dryRun = false;
+  let daily = false;
+  let reset = false;
+  let maxBuildings = DEFAULT_BATCH;
   let outPath: string | null = null;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--dry-run") dryRun = true;
+    else if (arg === "--daily") daily = true;
+    else if (arg === "--reset") reset = true;
+    else if (arg === "--max-buildings") {
+      maxBuildings = Number(argv[index + 1]);
+      index += 1;
+    } else if (arg.startsWith("--max-buildings=")) maxBuildings = Number(arg.slice("--max-buildings=".length));
     else if (arg === "--out") {
       outPath = argv[index + 1] ?? null;
       index += 1;
     } else if (arg.startsWith("--out=")) outPath = arg.slice("--out=".length);
     else throw new Error(`Unknown argument: ${arg}`);
   }
+  if (!Number.isInteger(maxBuildings) || maxBuildings < 1) {
+    throw new Error("--max-buildings must be a positive whole number.");
+  }
   if (dryRun && !outPath) outPath = "data/osm-buildings.json";
-  return { dryRun, outPath };
+  return { dryRun, daily, reset, maxBuildings, outPath };
 }
 
 function loadEnvFile(file: string) {
@@ -278,10 +308,237 @@ async function upsert(buildings: ReturnType<typeof publicRow>[]) {
   }
 }
 
+type ImportState = {
+  tile_index: number;
+  tile_count: number;
+  cycle: number;
+  pending: BuildingRow[];
+  buildings_upserted: number;
+  last_tile_label: string | null;
+};
+
+function supabaseClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) {
+    throw new Error(
+      "Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to import. Use --dry-run to skip the database.",
+    );
+  }
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function asBuildingRows(value: unknown): BuildingRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is BuildingRow => {
+    if (!item || typeof item !== "object") return false;
+    const row = item as Partial<BuildingRow>;
+    return typeof row.source_id === "string" && typeof row.name === "string" && typeof row.lat === "number";
+  });
+}
+
+async function readState(tileCount: number): Promise<ImportState> {
+  const supabase = supabaseClient();
+  const { data, error } = await supabase.from("osm_import_state").select("*").eq("id", STATE_ID).maybeSingle();
+  if (error) {
+    const missing = error.code === "PGRST205" || /osm_import_state/.test(error.message);
+    if (missing) {
+      throw new Error(
+        "The checkpoint table is missing. In the Supabase SQL editor, run supabase/migrations/20251211120000_osm_import_state.sql and then run this command again.",
+      );
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    return {
+      tile_index: 0,
+      tile_count: tileCount,
+      cycle: 1,
+      pending: [],
+      buildings_upserted: 0,
+      last_tile_label: null,
+    };
+  }
+  return {
+    tile_index: typeof data.tile_index === "number" ? data.tile_index : 0,
+    tile_count: tileCount,
+    cycle: typeof data.cycle === "number" ? data.cycle : 1,
+    pending: asBuildingRows(data.pending),
+    buildings_upserted: typeof data.buildings_upserted === "number" ? data.buildings_upserted : 0,
+    last_tile_label: typeof data.last_tile_label === "string" ? data.last_tile_label : null,
+  };
+}
+
+async function writeState(state: ImportState) {
+  const supabase = supabaseClient();
+  const { error } = await supabase.from("osm_import_state").upsert({
+    id: STATE_ID,
+    tile_index: state.tile_index,
+    tile_count: state.tile_count,
+    cycle: state.cycle,
+    pending: state.pending,
+    buildings_upserted: state.buildings_upserted,
+    last_tile_label: state.last_tile_label,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Could not save the checkpoint: ${error.message}`);
+}
+
+async function existingNear(rows: BuildingRow[]): Promise<Place[]> {
+  if (rows.length === 0) return [];
+  const lats = rows.map((row) => row.lat);
+  const lngs = rows.map((row) => row.lng);
+  const pad = 0.001;
+  const supabase = supabaseClient();
+  const { data, error } = await supabase
+    .from("buildings")
+    .select("source_id, name, name_th, lat, lng")
+    .eq("source", "osm")
+    .gte("lat", Math.min(...lats) - pad)
+    .lte("lat", Math.max(...lats) + pad)
+    .gte("lng", Math.min(...lngs) - pad)
+    .lte("lng", Math.max(...lngs) + pad);
+  if (error) throw new Error(`Could not read existing buildings: ${error.message}`);
+  return (data ?? []).flatMap((row) => {
+    if (typeof row.source_id !== "string" || typeof row.name !== "string") return [];
+    if (typeof row.lat !== "number" || typeof row.lng !== "number") return [];
+    return [
+      {
+        source_id: row.source_id,
+        name: row.name,
+        name_th: typeof row.name_th === "string" ? row.name_th : null,
+        lat: row.lat,
+        lng: row.lng,
+      },
+    ];
+  });
+}
+
+function rowsInTile(elements: OsmElement[], tile: MapTile) {
+  return dedupeBuildings(
+    elements.flatMap((element) => {
+      const row = normalizeElement(element);
+      if (!row || !tileOwnsPoint(tile, row.lat, row.lng)) return [];
+      return [row];
+    }),
+  ).map(publicRow);
+}
+
+/**
+ * One polite Overpass query, then at most `maxBuildings` upserts.
+ * Leftovers stay in `pending` so the next day does not ask Overpass again
+ * for the same square. A square is marked done only after its list is empty.
+ */
+async function runDaily(args: Args) {
+  const tiles = bangkokTiles();
+  if (args.dryRun) {
+    const tile = tiles[0];
+    console.log(`Dry run of square ${tile.label} only. The checkpoint is not moved.`);
+    const elements = await overpass(tileQuery(tile));
+    const buildings = rowsInTile(elements, tile);
+    console.log(`Square ${tile.label}: ${buildings.length} buildings after de-dupe.`);
+    if (args.outPath) writeJson(args.outPath, buildings.slice(0, args.maxBuildings));
+    return;
+  }
+
+  let state = await readState(tiles.length);
+  if (args.reset) {
+    state = {
+      tile_index: 0,
+      tile_count: tiles.length,
+      cycle: 1,
+      pending: [],
+      buildings_upserted: 0,
+      last_tile_label: null,
+    };
+    console.log("Checkpoint reset to the first square.");
+  }
+
+  let queue = state.pending;
+  let label = state.last_tile_label;
+  if (queue.length === 0) {
+    if (state.tile_index >= tiles.length) {
+      state.tile_index = 0;
+      state.cycle += 1;
+      console.log(`Grid finished. Starting refresh cycle ${state.cycle}.`);
+    }
+    const tile = tiles[state.tile_index];
+    label = tile.label;
+    console.log(
+      `Cycle ${state.cycle}, square ${state.tile_index + 1} of ${tiles.length} (${tile.label}). One Overpass query.`,
+    );
+    const elements = await overpass(tileQuery(tile));
+    queue = rowsInTile(elements, tile);
+    console.log(`Overpass returned ${elements.length} elements. ${queue.length} belong to this square.`);
+    if (queue.length === 0) {
+      state.tile_index += 1;
+      state.last_tile_label = label;
+      state.pending = [];
+      await writeState(state);
+      console.log(`Square ${label} had no named buildings. Next run continues at square ${state.tile_index + 1}.`);
+      return;
+    }
+  } else {
+    console.log(`Resuming ${queue.length} buildings held from square ${label ?? "the previous run"}. No Overpass query.`);
+  }
+
+  const stored = await existingNear(queue);
+  const fresh: BuildingRow[] = [];
+  const deferred: BuildingRow[] = [];
+  const skipped: BuildingRow[] = [];
+  for (const building of queue) {
+    if (fresh.length >= args.maxBuildings) {
+      deferred.push(building);
+      continue;
+    }
+    const already = stored.find((item) => item.source_id === building.source_id);
+    if (already) {
+      fresh.push(building);
+      continue;
+    }
+    if ([...stored, ...fresh].some((item) => isSamePlace(building, item))) {
+      skipped.push(building);
+      continue;
+    }
+    fresh.push(building);
+  }
+
+  if (fresh.length > 0) await upsert(fresh);
+  const squareFinished = deferred.length === 0;
+  state = {
+    ...state,
+    tile_index: squareFinished ? state.tile_index + 1 : state.tile_index,
+    pending: deferred,
+    buildings_upserted: state.buildings_upserted + fresh.length,
+    last_tile_label: label,
+  };
+  await writeState(state);
+
+  console.log(
+    `Wrote ${fresh.length}. Skipped ${skipped.length} duplicates. ${deferred.length} left for the next run.`,
+  );
+  if (skipped.length > 0) {
+    console.log(`Duplicate example: ${skipped[0].name} (${skipped[0].source_id}).`);
+  }
+  console.log(
+    squareFinished
+      ? `Square ${label} is done. Next run starts at square ${state.tile_index + 1} of ${tiles.length}.`
+      : `Next run continues this square without a new Overpass query.`,
+  );
+  console.log(`Checkpoint saved. ${state.buildings_upserted} buildings written across cycle ${state.cycle}.`);
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   loadEnvFile(".env.local");
   loadEnvFile(".env");
+
+  if (args.daily) {
+    await runDaily(args);
+    return;
+  }
 
   const elements = await fetchElements();
   console.log(`Overpass returned ${elements.length} elements before de-dupe.`);

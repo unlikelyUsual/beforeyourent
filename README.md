@@ -78,13 +78,18 @@ Do not scrape Google Maps. The importer queries the public Overpass API for name
 # Writes data/osm-buildings.json and does not touch the database.
 npm run import:buildings:dry
 
-# Upserts into buildings with source = 'osm'. Needs the service role key.
+# One full pass. Asks Overpass for the whole city. Needs the service role key.
 npm run import:buildings
+
+# One polite batch, then stop. Run this once a day. It resumes where it stopped.
+npm run import:buildings:daily
 ```
+
+Before the daily command, run `supabase/migrations/20251211120000_osm_import_state.sql` in the SQL editor. That table is the checkpoint. Each run asks Overpass for one square of Bangkok, writes at most 200 buildings, and saves the rest of that square for tomorrow. The same OpenStreetMap id is updated, not inserted twice. A different id with the same name within 60 metres is skipped. When the 42 squares are done, the next run starts at the first square and refreshes them. `--reset` starts over. `--max-buildings 100` changes the daily cap.
 
 The upsert key is `(source, source_id)`, so running it again updates the same rows. Each row stores the attribution `© OpenStreetMap contributors (ODbL)`. The footer shows © OpenStreetMap contributors.
 
-`.github/workflows/import-buildings.yml` can run the import on demand, or every Monday. Add the two secrets `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the GitHub repository first. The manual run has a dry-run option.
+`.github/workflows/import-buildings.yml` runs that daily batch every day at 10:00 Bangkok time, and you can start it by hand. Add the two secrets `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the GitHub repository first. The manual run has a dry-run option. The laptop command does the same job if you prefer to run it yourself.
 
 A later “add a building” box could use the **Google Places API** (Autocomplete) and store only the `place_id` plus the fields that request is allowed to cache. That is not scraping, and it is not built here. Missing buildings can be suggested from **Suggest a building**; an admin approves one in the SQL editor:
 
