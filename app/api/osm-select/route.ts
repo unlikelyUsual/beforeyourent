@@ -5,6 +5,7 @@
  */
 
 import { createClient } from "@supabase/supabase-js";
+import { LOOKUP_CACHE_MS, remember } from "@/lib/osm/cache";
 import { buildingFromNominatim, OSM_USER_AGENT, type OsmSuggestion } from "@/lib/osm/place";
 
 type Body = {
@@ -29,6 +30,27 @@ export async function POST(request: Request) {
     );
   }
 
+  const supabase = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const sourceId = `${osmType === "N" ? "node" : osmType === "W" ? "way" : "relation"}/${osmId}`;
+  const { data: existing, error: existingError } = await supabase
+    .from("buildings")
+    .select("slug, name, name_th, address_line, district")
+    .eq("source", "osm")
+    .eq("source_id", sourceId)
+    .maybeSingle();
+  if (existingError) return Response.json({ message: existingError.message }, { status: 500 });
+  if (existing && typeof existing.slug === "string" && typeof existing.name === "string") {
+    return Response.json({
+      slug: existing.slug,
+      name: existing.name,
+      nameTh: typeof existing.name_th === "string" ? existing.name_th : null,
+      address: typeof existing.address_line === "string" ? existing.address_line : null,
+      district: typeof existing.district === "string" ? existing.district : null,
+    });
+  }
+
   const lookupUrl = new URL("https://nominatim.openstreetmap.org/lookup");
   lookupUrl.searchParams.set("osm_ids", `${osmType}${osmId}`);
   lookupUrl.searchParams.set("format", "jsonv2");
@@ -37,17 +59,18 @@ export async function POST(request: Request) {
 
   let place: unknown;
   try {
-    const response = await fetch(lookupUrl, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": OSM_USER_AGENT,
-      },
-      signal: AbortSignal.timeout(8000),
+    const list = await remember<unknown[]>(`lookup:${osmType}${osmId}`, LOOKUP_CACHE_MS, async () => {
+      const response = await fetch(lookupUrl, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": OSM_USER_AGENT,
+        },
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("lookup failed");
+      return (await response.json()) as unknown[];
     });
-    if (!response.ok) {
-      return Response.json({ message: "OpenStreetMap could not look up that place." }, { status: 502 });
-    }
-    const list = (await response.json()) as unknown[];
     place = list[0];
   } catch {
     return Response.json({ message: "OpenStreetMap lookup timed out. Try again." }, { status: 502 });
@@ -62,33 +85,16 @@ export async function POST(request: Request) {
     return Response.json({ message: "That place is outside Bangkok, so it was not added." }, { status: 400 });
   }
 
-  const supabase = createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  const { data: existing, error: existingError } = await supabase
-    .from("buildings")
-    .select("slug")
-    .eq("source", "osm")
-    .eq("source_id", row.source_id)
-    .maybeSingle();
-  if (existingError) return Response.json({ message: existingError.message }, { status: 500 });
-  const saved = {
-    slug: existing && typeof existing.slug === "string" ? existing.slug : row.slug,
-    name: row.name,
-    nameTh: row.name_th,
-    address: row.address_line,
-    district: row.district,
-  };
-
-  if (existing && typeof existing.slug === "string") {
-    return Response.json(saved);
-  }
-
   const { error } = await supabase.from("buildings").upsert(
     { ...row, updated_at: new Date().toISOString() },
     { onConflict: "source,source_id" },
   );
   if (error) return Response.json({ message: error.message }, { status: 500 });
-  return Response.json(saved);
+  return Response.json({
+    slug: row.slug,
+    name: row.name,
+    nameTh: row.name_th,
+    address: row.address_line,
+    district: row.district,
+  });
 }
