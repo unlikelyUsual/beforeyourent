@@ -11,6 +11,9 @@
     "import:buildings": "tsx scripts/import-buildings-osm.ts",
     "import:buildings:dry": "tsx scripts/import-buildings-osm.ts --dry-run",
     "import:buildings:daily": "tsx scripts/import-buildings-osm.ts --daily",
+    "db:link": "supabase link",
+    "db:status": "supabase migration list",
+    "db:push": "supabase db push",
     "seed:sql": "tsx scripts/generate-sample-seed.ts"
   },
   "dependencies": {
@@ -18,8 +21,8 @@
     "@supabase/supabase-js": "^2.120.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
-    "leaflet": "^1.9.4",
     "lucide-react": "^1.70.0",
+    "maplibre-gl": "^6.22.0",
     "next": "15.5.29",
     "radix-ui": "^1.8.1",
     "react": "19.1.0",
@@ -30,7 +33,6 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
-    "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

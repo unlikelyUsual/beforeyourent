@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import type { Map as LeafletMap, LayerGroup } from "leaflet";
-import "leaflet/dist/leaflet.css";
+import type { Map as MapLibreMap, Marker, Popup } from "maplibre-gl";
 import { formatScore } from "@/lib/format";
 
 export type MapBuildingPin = {
@@ -17,6 +16,19 @@ export type MapBuildingPin = {
 /** Bangkok city-hall area. Matches Photon suggest bias. */
 export const BANGKOK_CENTER = { lat: 13.7563, lng: 100.5018 } as const;
 
+/** Free OpenStreetMap vector style. Labels are forced to English where available. */
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/bright";
+
+/** Prefer English OSM names for expats; fall back to the local name. */
+const ENGLISH_LABEL = [
+  "coalesce",
+  ["get", "name:en"],
+  ["get", "name_en"],
+  ["get", "name:latin"],
+  ["get", "int_name"],
+  ["get", "name"],
+] as unknown as string;
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -26,23 +38,72 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;");
 }
 
-function pinHtml(building: MapBuildingPin) {
-  const photo = building.imageUrl
-    ? `<span class="building-map-pin__photo" style="background-image:url('${escapeHtml(building.imageUrl)}')"></span>`
-    : `<span class="building-map-pin__glyph" aria-hidden="true"></span>`;
-  return `<span class="building-map-pin">${photo}<span class="building-map-pin__tip"></span></span>`;
+function preferEnglishLabels(map: MapLibreMap) {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  for (const layer of style.layers) {
+    if (layer.type !== "symbol") continue;
+    const textField = layer.layout?.["text-field"];
+    if (textField == null) continue;
+    try {
+      map.setLayoutProperty(layer.id, "text-field", ENGLISH_LABEL);
+    } catch {
+      // Some layers reject expression changes; leave them as-is.
+    }
+  }
 }
 
-function popupHtml(building: MapBuildingPin) {
-  const score =
-    building.score == null ? "No building score yet" : `Average ${formatScore(building.score)}`;
-  return `
-    <div class="building-map-popup">
-      <p class="building-map-popup__name">${escapeHtml(building.name)}</p>
-      <p class="building-map-popup__score">${escapeHtml(score)}</p>
-      <a class="building-map-popup__link" href="/buildings/${encodeURIComponent(building.slug)}">Open building</a>
+function createPinElement(building: MapBuildingPin) {
+  const root = document.createElement("button");
+  root.type = "button";
+  root.className = "building-map-pin";
+  root.setAttribute("aria-label", building.name);
+
+  const face = document.createElement("span");
+  face.className = building.imageUrl
+    ? "building-map-pin__face building-map-pin__face--photo"
+    : "building-map-pin__face";
+  if (building.imageUrl) {
+    face.style.backgroundImage = `url("${building.imageUrl.replace(/"/g, "")}")`;
+  } else {
+    face.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true" class="building-map-pin__icon"><path fill="currentColor" d="M4 21V9l8-5 8 5v12h-5v-6h-6v6H4Zm2-2h2v-4h8v4h2V10.1l-6-3.75L6 10.1V19Z"/></svg>';
+  }
+  const tip = document.createElement("span");
+  tip.className = "building-map-pin__tip";
+  tip.setAttribute("aria-hidden", "true");
+  root.append(face, tip);
+  return root;
+}
+
+function createPopupNode(building: MapBuildingPin) {
+  const scoreHint =
+    building.score == null ? "No building score yet" : "Average building score";
+  const scoreValue = building.score == null ? "—" : formatScore(building.score);
+
+  const root = document.createElement("div");
+  root.className = "building-map-popup";
+
+  if (building.imageUrl) {
+    const media = document.createElement("div");
+    media.className = "building-map-popup__media";
+    media.style.backgroundImage = `url("${building.imageUrl.replace(/"/g, "")}")`;
+    root.append(media);
+  }
+
+  const body = document.createElement("div");
+  body.className = "building-map-popup__body";
+  body.innerHTML = `
+    <p class="building-map-popup__eyebrow">Building</p>
+    <p class="building-map-popup__name">${escapeHtml(building.name)}</p>
+    <div class="building-map-popup__score-row">
+      <span class="building-map-popup__score-value">${escapeHtml(scoreValue)}</span>
+      <span class="building-map-popup__score-label">${escapeHtml(scoreHint)}</span>
     </div>
+    <a class="building-map-popup__link" href="/buildings/${encodeURIComponent(building.slug)}">Read reviews</a>
   `;
+  root.append(body);
+  return root;
 }
 
 type BuildingsMapProps = {
@@ -51,43 +112,62 @@ type BuildingsMapProps = {
 };
 
 /**
- * Client-only Leaflet map. Centered on Bangkok; pins are recent buildings
- * with coordinates. Click a pin for name and average building score.
+ * Client-only MapLibre map. Centered on Bangkok with English labels where
+ * OpenStreetMap has them. Click a pin for name and average building score.
  */
 export function BuildingsMap({ buildings, caption }: BuildingsMapProps) {
   const mapId = useId().replace(/:/g, "");
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<LeafletMap | null>(null);
-  const markersRef = useRef<LayerGroup | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const markersRef = useRef<Marker[]>([]);
+  const popupRef = useRef<Popup | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
 
     async function setup() {
-      const L = (await import("leaflet")).default;
+      const maplibregl = await import("maplibre-gl");
       if (cancelled || !containerRef.current || mapRef.current) return;
 
-      const map = L.map(containerRef.current, {
-        center: [BANGKOK_CENTER.lat, BANGKOK_CENTER.lng],
-        zoom: 12,
-        scrollWheelZoom: false,
+      const map = new maplibregl.Map({
+        container: containerRef.current,
+        style: MAP_STYLE,
+        center: [BANGKOK_CENTER.lng, BANGKOK_CENTER.lat],
+        zoom: 11.6,
+        attributionControl: { compact: true },
       });
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19,
-      }).addTo(map);
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+      map.scrollZoom.disable();
+
+      map.on("load", () => {
+        preferEnglishLabels(map);
+        window.setTimeout(() => preferEnglishLabels(map), 400);
+      });
+
       mapRef.current = map;
-      markersRef.current = L.layerGroup().addTo(map);
+      popupRef.current = new maplibregl.Popup({
+        closeButton: true,
+        closeOnClick: true,
+        offset: 18,
+        maxWidth: "280px",
+        className: "building-map-popup-shell",
+      });
+
+      resizeObserver = new ResizeObserver(() => map.resize());
+      resizeObserver.observe(containerRef.current);
     }
 
     void setup();
     return () => {
       cancelled = true;
-      markersRef.current = null;
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-      }
+      resizeObserver?.disconnect();
+      for (const marker of markersRef.current) marker.remove();
+      markersRef.current = [];
+      popupRef.current?.remove();
+      popupRef.current = null;
+      mapRef.current?.remove();
+      mapRef.current = null;
     };
   }, []);
 
@@ -95,50 +175,73 @@ export function BuildingsMap({ buildings, caption }: BuildingsMapProps) {
     let cancelled = false;
 
     async function syncMarkers() {
-      const L = (await import("leaflet")).default;
+      const maplibregl = await import("maplibre-gl");
       const map = mapRef.current;
       if (cancelled || !map) return;
 
-      if (markersRef.current) {
-        markersRef.current.clearLayers();
-      } else {
-        markersRef.current = L.layerGroup().addTo(map);
+      for (const marker of markersRef.current) marker.remove();
+      markersRef.current = [];
+
+      const bounds = new maplibregl.LngLatBounds();
+      let hasPoint = false;
+
+      for (const building of buildings) {
+        const el = createPinElement(building);
+        const marker = new maplibregl.Marker({ element: el, anchor: "bottom" })
+          .setLngLat([building.lng, building.lat])
+          .addTo(map);
+
+        el.addEventListener("click", (event) => {
+          event.stopPropagation();
+          popupRef.current
+            ?.setLngLat([building.lng, building.lat])
+            .setDOMContent(createPopupNode(building))
+            .addTo(map);
+        });
+
+        markersRef.current.push(marker);
+        bounds.extend([building.lng, building.lat]);
+        hasPoint = true;
       }
 
-      const group = markersRef.current;
-      for (const building of buildings) {
-        const icon = L.divIcon({
-          className: "building-map-marker",
-          html: pinHtml(building),
-          iconSize: [40, 52],
-          iconAnchor: [20, 50],
-          popupAnchor: [0, -42],
-        });
-        L.marker([building.lat, building.lng], { icon })
-          .bindPopup(popupHtml(building), { maxWidth: 240 })
-          .addTo(group);
+      if (hasPoint && buildings.length > 1) {
+        map.fitBounds(bounds, { padding: 56, maxZoom: 13, duration: 0 });
+      } else if (hasPoint) {
+        map.easeTo({ center: [buildings[0].lng, buildings[0].lat], zoom: 13, duration: 0 });
+      } else {
+        map.easeTo({ center: [BANGKOK_CENTER.lng, BANGKOK_CENTER.lat], zoom: 11.6, duration: 0 });
       }
     }
 
-    void syncMarkers();
+    const wait = window.setInterval(() => {
+      if (mapRef.current) {
+        window.clearInterval(wait);
+        void syncMarkers();
+      }
+    }, 50);
+
     return () => {
       cancelled = true;
+      window.clearInterval(wait);
     };
   }, [buildings]);
 
   return (
     <section className="mt-6" aria-labelledby={`map-heading-${mapId}`}>
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h2 id={`map-heading-${mapId}`} className="font-heading text-2xl">
-          Map
-        </h2>
-        {caption ? <p className="text-sm text-muted-foreground">{caption}</p> : null}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id={`map-heading-${mapId}`} className="font-heading text-2xl">
+            Map
+          </h2>
+          {caption ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{caption}</p> : null}
+        </div>
+        <p className="text-xs text-muted-foreground">English labels where OpenStreetMap has them</p>
       </div>
       <div
         ref={containerRef}
-        className="building-map mt-3 h-[min(28rem,70vh)] w-full overflow-hidden rounded-2xl border border-border"
+        className="building-map mt-3 h-[min(30rem,72vh)] w-full overflow-hidden rounded-2xl border border-border bg-secondary/40 shadow-[inset_0_1px_0_rgb(255_255_255_/0.4)]"
         role="region"
-        aria-label="Bangkok buildings map"
+        aria-label="Bangkok buildings map in English"
       />
       {buildings.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">

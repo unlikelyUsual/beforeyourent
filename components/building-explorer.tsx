@@ -138,8 +138,8 @@ export function BuildingExplorer({
         buildings={mapPins}
         caption={
           live
-            ? "Latest buildings with a map pin. Click a pin for the name and average score."
-            : "Sample pins around Bangkok. Click a pin for the name and average score."
+            ? "Latest buildings around Bangkok. Labels prefer English. Click a pin for the name, score, and reviews."
+            : "Sample pins around Bangkok. Labels prefer English. Click a pin for the name, score, and reviews."
         }
       />
 

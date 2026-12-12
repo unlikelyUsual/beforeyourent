@@ -1,0 +1,10 @@
+# Minimal config so `supabase db push` / migration list work from CI or a laptop.
+# The live project is chosen with `supabase link --project-ref <ref>`, not here.
+
+project_id = "beforeyourent"
+
+[api]
+enabled = true
+
+[db]
+major_version = 15

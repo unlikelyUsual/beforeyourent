@@ -47,11 +47,27 @@ Click through:
 ## Connect Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the dashboard, open **SQL Editor**. Run the files in `supabase/migrations/` **in order**:
-   1. `20251207180000_init.sql` — tables, Row Level Security, the one-review-per-subject rule
-   2. `20251207180001_seed_samples.sql` — the fictional buildings, marked `is_sample`
-   
-   Or, with the [Supabase CLI](https://supabase.com/docs/guides/cli): `npx supabase link` then `npx supabase db push`.
+2. Apply SQL migrations (pick one path):
+
+   **Automatic (recommended).** Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then:
+
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npm run db:status   # shows which migration files are already on the remote
+   npm run db:push     # runs only the new ones
+   ```
+
+   `db push` compares files in `supabase/migrations/` to the remote `supabase_migrations` table and applies anything missing. It does not re-run migrations that already succeeded.
+
+   On GitHub, the workflow `.github/workflows/supabase-migrate.yml` does the same check-and-push when migration files land on `main` (or when you run it by hand). Add these repository secrets first:
+
+   - `SUPABASE_ACCESS_TOKEN` — [Account → Access Tokens](https://supabase.com/dashboard/account/tokens)
+   - `SUPABASE_PROJECT_ID` — Project Settings → General → Reference ID
+   - `SUPABASE_DB_PASSWORD` — Project Settings → Database → Database password
+
+   **Manual.** In the dashboard SQL Editor, run the files in `supabase/migrations/` **in order** (including later files such as `osm_import_state` and `building_images_and_avatars`).
+
 3. Copy `.env.example` to `.env.local` and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -158,73 +159,150 @@
   top: 1rem;
 }
 
-/* Leaflet building pins on the landing map. */
-.building-map-marker {
-  background: transparent;
-  border: 0;
+/* MapLibre building pins and popups on the landing map. */
+.building-map .maplibregl-canvas-container,
+.building-map .maplibregl-canvas {
+  outline: none;
 }
 
 .building-map-pin {
   position: relative;
-  display: block;
-  width: 40px;
-  height: 52px;
-  filter: drop-shadow(0 2px 4px rgb(31 77 58 / 0.28));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  filter: drop-shadow(0 6px 12px rgb(31 77 58 / 0.28));
+  transition: transform 160ms ease;
 }
 
-.building-map-pin__photo,
-.building-map-pin__glyph {
-  display: block;
-  width: 36px;
-  height: 36px;
-  margin: 0 auto;
-  border: 2px solid #1f4d3a;
-  border-radius: 8px 8px 4px 4px;
-  background-color: #d7efe4;
+.building-map-pin:hover,
+.building-map-pin:focus-visible {
+  transform: translateY(-3px) scale(1.04);
+  outline: none;
+}
+
+.building-map-pin__face {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid #fff;
+  border-radius: 14px 14px 8px 8px;
+  background:
+    linear-gradient(180deg, #2f6b52 0%, #1f4d3a 100%);
+  color: #f4faf6;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+.building-map-pin__face--photo {
   background-position: center;
   background-size: cover;
-  clip-path: polygon(12% 100%, 12% 28%, 28% 12%, 72% 12%, 88% 28%, 88% 100%);
+  background-color: #d7efe4;
 }
 
-.building-map-pin__glyph {
-  background-image:
-    linear-gradient(#1f4d3a 0 0),
-    linear-gradient(#1f4d3a 0 0),
-    linear-gradient(#1f4d3a 0 0);
-  background-size: 6px 8px, 6px 8px, 10px 4px;
-  background-position: 10px 16px, 20px 16px, 13px 28px;
-  background-repeat: no-repeat;
+.building-map-pin__icon {
+  width: 20px;
+  height: 20px;
 }
 
 .building-map-pin__tip {
-  display: block;
-  width: 0;
-  height: 0;
-  margin: -2px auto 0;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
-  border-top: 12px solid #1f4d3a;
+  width: 14px;
+  height: 10px;
+  margin-top: -2px;
+  background: #1f4d3a;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.building-map-popup-shell .maplibregl-popup-content {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgb(31 77 58 / 0.12);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgb(28 40 34 / 0.18);
+  background: #fffdf8;
+}
+
+.building-map-popup-shell .maplibregl-popup-close-button {
+  top: 6px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 18px;
+  color: #1f4d3a;
+  background: rgb(255 255 255 / 0.92);
+}
+
+.building-map-popup-shell .maplibregl-popup-tip {
+  border-top-color: #fffdf8;
+}
+
+.building-map-popup__media {
+  height: 96px;
+  background-position: center;
+  background-size: cover;
+  background-color: #d7efe4;
+}
+
+.building-map-popup__body {
+  padding: 12px 14px 14px;
+}
+
+.building-map-popup__eyebrow {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6b7280;
 }
 
 .building-map-popup__name {
-  margin: 0;
-  font-weight: 600;
-  font-size: 0.95rem;
+  margin: 4px 0 0;
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
+  line-height: 1.25;
+  color: #1f2a24;
 }
 
-.building-map-popup__score {
-  margin: 0.25rem 0 0.5rem;
-  font-size: 0.85rem;
-  color: #4b5563;
+.building-map-popup__score-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.building-map-popup__score-value {
+  font-family: var(--font-heading);
+  font-size: 1.55rem;
+  line-height: 1;
+  color: #1f4d3a;
+}
+
+.building-map-popup__score-label {
+  font-size: 0.8rem;
+  color: #6b7280;
 }
 
 .building-map-popup__link {
-  font-size: 0.85rem;
-  color: #1f4d3a;
-  text-decoration: underline;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.85rem;
+  min-height: 2.25rem;
+  padding: 0 0.9rem;
+  border-radius: 0.7rem;
+  background: #1f4d3a;
+  color: #f7fbf8;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
 }
 
-.leaflet-container {
-  font: inherit;
-  z-index: 0;
+.building-map-popup__link:hover {
+  background: #173b2d;
 }
