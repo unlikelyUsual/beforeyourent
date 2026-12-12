@@ -103,7 +103,7 @@ export function BuildingExplorer({
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
           {live ? (
-            <Button asChild variant="outline" className="h-10 px-4">
+            <Button asChild className="h-10 px-4">
               <Link href="/suggest-building">Suggest a missing building</Link>
             </Button>
           ) : (
@@ -111,9 +111,6 @@ export function BuildingExplorer({
               <Link href="/buildings/life-asoke">Open the Life Asoke sample</Link>
             </Button>
           )}
-          <Button asChild variant={live ? "default" : "outline"} className="h-10 px-4">
-            <Link href="/how-this-demo-works">{live ? "How reviews work" : "What is real in this demo"}</Link>
-          </Button>
         </div>
       </section>
 

@@ -16,9 +16,6 @@ export function SiteFooter({ mode }: { mode: AppMode }) {
           Database License (ODbL).
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
-          <Link className="underline-offset-4 hover:underline" href="/how-this-demo-works">
-            {mode === "demo" ? "How this demo works" : "How this works"}
-          </Link>
           {mode === "demo" ? (
             <Link className="underline-offset-4 hover:underline" href="/demo-reviews">
               Your demo reviews

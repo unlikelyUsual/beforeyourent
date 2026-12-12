@@ -13,14 +13,12 @@ function linksFor(mode: AppMode) {
   if (mode === "demo") {
     return [
       { href: "/", label: "Explore" },
-      { href: "/how-this-demo-works", label: "How this demo works" },
       { href: "/demo-reviews", label: "Your demo reviews" },
     ];
   }
   return [
-    { href: "/", label: "Explore" },
-    { href: "/how-this-demo-works", label: "How this works" },
-    { href: "/my-reviews", label: "My reviews" },
+      { href: "/", label: "Explore" },
+      { href: "/my-reviews", label: "My reviews" },
     { href: "/suggest-building", label: "Suggest a building" },
   ];
 }
