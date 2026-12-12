@@ -3,18 +3,9 @@
 import { useEffect, useId, useRef } from "react";
 import type { Map as MapLibreMap, Marker, Popup } from "maplibre-gl";
 import { formatScore } from "@/lib/format";
+import { BANGKOK_CENTER, type MapBuildingPin } from "@/lib/map-pins";
 
-export type MapBuildingPin = {
-  slug: string;
-  name: string;
-  lat: number;
-  lng: number;
-  imageUrl: string | null;
-  score: number | null;
-};
-
-/** Bangkok city-hall area. Matches Photon suggest bias. */
-export const BANGKOK_CENTER = { lat: 13.7563, lng: 100.5018 } as const;
+export type { MapBuildingPin };
 
 /** Free OpenStreetMap vector style. Labels are forced to English where available. */
 const MAP_STYLE = "https://tiles.openfreemap.org/styles/bright";

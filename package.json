@@ -12,8 +12,8 @@
     "import:buildings:dry": "tsx scripts/import-buildings-osm.ts --dry-run",
     "import:buildings:daily": "tsx scripts/import-buildings-osm.ts --daily",
     "db:link": "supabase link",
-    "db:status": "supabase migration list",
-    "db:push": "supabase db push",
+    "db:status": "supabase migration list --remote",
+    "db:push": "supabase db push --yes --remote",
     "seed:sql": "tsx scripts/generate-sample-seed.ts"
   },
   "dependencies": {

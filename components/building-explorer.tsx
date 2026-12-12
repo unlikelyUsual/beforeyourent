@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { BuildingCard } from "@/components/building-card";
-import { BuildingsMap, type MapBuildingPin } from "@/components/buildings-map";
+import { BuildingsMap, type MapBuildingPin } from "@/components/buildings-map-lazy";
 import { OsmSuggestField } from "@/components/osm-suggest-field";
 import { EmptyState } from "@/components/empty-state";
 import { PageShell } from "@/components/page-shell";
