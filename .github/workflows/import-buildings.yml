@@ -1,5 +1,5 @@
-# Daily OpenStreetMap import. One grid square (or the leftover batch from
-# yesterday), then it stops. The checkpoint lives in osm_import_state.
+# OpenStreetMap import every 3 days. One grid square (or the leftover batch
+# from the last run), then it stops. The checkpoint lives in osm_import_state.
 # Does not scrape Google Maps.
 # Add repository secrets NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
 # before the scheduled run can write to the database.
@@ -14,8 +14,8 @@ on:
         type: boolean
         default: false
   schedule:
-    # 03:00 UTC is 10:00 in Bangkok.
-    - cron: "0 3 * * *"
+    # 03:00 UTC is 10:00 in Bangkok. Day-of-month */3 ≈ every 3 days.
+    - cron: "0 3 */3 * *"
 
 jobs:
   import:
