@@ -7,6 +7,7 @@
  */
 
 import { OSM_ATTRIBUTION, OSM_LICENSE } from "@/lib/buildings";
+import { imageUrlFromOsmTags } from "@/lib/osm/image";
 
 export const OSM_ATTRIBUTION_STORED = `${OSM_ATTRIBUTION} (${OSM_LICENSE})`;
 
@@ -41,6 +42,7 @@ export type NormalizedBuilding = {
   postcode: string | null;
   lat: number;
   lng: number;
+  image_url: string | null;
   source: "osm";
   source_id: string;
   attribution: string;
@@ -157,6 +159,7 @@ export function normalizeElement(element: OsmElement): NormalizedBuilding | null
     postcode: clean(tags["addr:postcode"]),
     lat: point.lat,
     lng: point.lng,
+    image_url: imageUrlFromOsmTags(tags),
     source: "osm",
     source_id: sourceId,
     attribution: OSM_ATTRIBUTION_STORED,

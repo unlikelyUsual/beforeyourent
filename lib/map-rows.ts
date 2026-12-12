@@ -59,6 +59,7 @@ export function mapBuildingRow(value: unknown): Building {
     transitNote: text(value.transit_note) ?? "",
     lat: numberOrNull(value.lat),
     lng: numberOrNull(value.lng),
+    imageUrl: text(value.image_url),
     source: sourceOf(value.source),
     sourceId: text(value.source_id),
     attribution: text(value.attribution),
@@ -91,11 +92,15 @@ export function mapReviewRow(value: unknown, buildingSlug: string): ListedReview
   }
   const isSample = value.is_sample === true;
   const createdAt = text(value.created_at) ?? "";
+  const profileRaw = value.profiles;
+  const profile = Array.isArray(profileRaw) ? profileRaw[0] : profileRaw;
+  const profileRecord = isRecord(profile) ? profile : null;
   return {
     id: value.id,
     buildingSlug,
     kind: kindOf(value.kind),
     authorLabel: text(value.author_label) ?? "Member",
+    authorAvatarUrl: profileRecord ? text(profileRecord.avatar_url) : null,
     stayLabel: text(value.stay_label) ?? "",
     unitType: text(value.unit_type),
     personaName: text(value.persona_name),

@@ -73,6 +73,16 @@ export function BuildingDetail({ building, reviews, initialTab, mode }: Building
             <MapPin className="size-3.5" aria-hidden />
             {building.isSample ? `Sample area: ${building.district}` : districtLabel(building)}
           </p>
+          {building.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={building.imageUrl}
+              alt=""
+              className="mt-4 aspect-[16/9] w-full max-w-2xl rounded-2xl border border-border object-cover"
+              loading="lazy"
+              referrerPolicy="no-referrer"
+            />
+          ) : null}
           <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
             {building.isSample
               ? building.illustrativeName

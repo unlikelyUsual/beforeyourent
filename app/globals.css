@@ -157,3 +157,74 @@
 .skip-link:focus {
   top: 1rem;
 }
+
+/* Leaflet building pins on the landing map. */
+.building-map-marker {
+  background: transparent;
+  border: 0;
+}
+
+.building-map-pin {
+  position: relative;
+  display: block;
+  width: 40px;
+  height: 52px;
+  filter: drop-shadow(0 2px 4px rgb(31 77 58 / 0.28));
+}
+
+.building-map-pin__photo,
+.building-map-pin__glyph {
+  display: block;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  border: 2px solid #1f4d3a;
+  border-radius: 8px 8px 4px 4px;
+  background-color: #d7efe4;
+  background-position: center;
+  background-size: cover;
+  clip-path: polygon(12% 100%, 12% 28%, 28% 12%, 72% 12%, 88% 28%, 88% 100%);
+}
+
+.building-map-pin__glyph {
+  background-image:
+    linear-gradient(#1f4d3a 0 0),
+    linear-gradient(#1f4d3a 0 0),
+    linear-gradient(#1f4d3a 0 0);
+  background-size: 6px 8px, 6px 8px, 10px 4px;
+  background-position: 10px 16px, 20px 16px, 13px 28px;
+  background-repeat: no-repeat;
+}
+
+.building-map-pin__tip {
+  display: block;
+  width: 0;
+  height: 0;
+  margin: -2px auto 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 12px solid #1f4d3a;
+}
+
+.building-map-popup__name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.building-map-popup__score {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+.building-map-popup__link {
+  font-size: 0.85rem;
+  color: #1f4d3a;
+  text-decoration: underline;
+}
+
+.leaflet-container {
+  font: inherit;
+  z-index: 0;
+}

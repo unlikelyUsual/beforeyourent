@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { BuildingExplorer } from "@/components/building-explorer";
-import { loadDirectory } from "@/lib/catalog";
+import { loadDirectory, loadMapBuildings } from "@/lib/catalog";
 import { getAppMode } from "@/lib/supabase/env";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +16,15 @@ type HomeProps = {
 
 export default async function HomePage({ searchParams }: HomeProps) {
   const { q, district } = await searchParams;
-  const directory = await loadDirectory({ query: q, district });
+  const [directory, mapBuildings] = await Promise.all([
+    loadDirectory({ query: q, district }),
+    loadMapBuildings(),
+  ]);
   return (
     <BuildingExplorer
       mode={directory.mode}
       buildings={directory.buildings}
+      mapBuildings={mapBuildings}
       sampleReviews={directory.sampleReviews}
       stats={directory.stats}
       districts={directory.districts}

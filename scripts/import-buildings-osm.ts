@@ -256,6 +256,7 @@ function publicRow(building: NormalizedBuilding) {
     postcode: building.postcode,
     lat: building.lat,
     lng: building.lng,
+    image_url: building.image_url,
     source: building.source,
     source_id: building.source_id,
     attribution: building.attribution,

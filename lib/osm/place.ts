@@ -161,6 +161,7 @@ export function buildingFromNominatim(place: NominatimPlace) {
     postcode: text(address.postcode),
     lat,
     lng,
+    image_url: null as string | null,
     source: "osm" as const,
     source_id: sourceId,
     attribution: OSM_ATTRIBUTION_STORED,
