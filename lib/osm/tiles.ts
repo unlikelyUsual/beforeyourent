@@ -1,5 +1,5 @@
 /**
- * A fixed grid over Bangkok. The daily import finishes one square, saves
+ * A fixed grid over Bangkok. The scheduled import finishes one square, saves
  * the square number, and continues on the next run. The grid does not
  * change between runs, so the checkpoint stays valid.
  */
