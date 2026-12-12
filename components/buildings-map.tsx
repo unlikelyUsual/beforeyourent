@@ -130,6 +130,11 @@ export function BuildingsMap({ buildings, caption }: BuildingsMapProps) {
       const maplibregl = await import("maplibre-gl");
       if (cancelled || !containerRef.current || mapRef.current) return;
 
+      // Next.js production builds break the default blob worker URL.
+      maplibregl.setWorkerUrl(
+        "https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl-worker.mjs",
+      );
+
       const map = new maplibregl.Map({
         container: containerRef.current,
         style: MAP_STYLE,
