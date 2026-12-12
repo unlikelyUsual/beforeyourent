@@ -1,6 +1,10 @@
 # Applies new files under supabase/migrations/ to the linked Supabase project.
 # Only runs migrations that are not already recorded remotely.
 #
+# If the database was first set up via the SQL Editor, objects already exist but
+# supabase_migrations is empty. When push hits "already exists", we mark that
+# version as applied and retry so only truly pending SQL runs.
+#
 # Required repository secrets:
 #   SUPABASE_ACCESS_TOKEN  — Account → Access Tokens
 #   SUPABASE_PROJECT_ID    — Project Settings → General → Reference ID
@@ -34,14 +38,40 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
         run: |
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_ID" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN}" ] || [ -z "${SUPABASE_PROJECT_ID}" ] || [ -z "${SUPABASE_DB_PASSWORD}" ]; then
             echo "Missing SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, or SUPABASE_DB_PASSWORD."
             echo "Add those repository secrets, then re-run this workflow."
             exit 1
           fi
-          # Newer CLI links without -p; the DB password comes from SUPABASE_DB_PASSWORD.
+
           supabase link --project-ref "$SUPABASE_PROJECT_ID"
           echo "Migration status (local files vs remote project):"
           supabase migration list --remote
-          # --remote targets the linked cloud project, not a local Docker stack.
-          supabase db push --yes --remote
+
+          # Push pending SQL. If history is empty but the schema was applied in the
+          # SQL Editor, repair that version as applied and retry.
+          attempt=1
+          while [ "$attempt" -le 8 ]; do
+            echo "db push attempt ${attempt}"
+            set +e
+            out="$(supabase db push --yes --remote 2>&1)"
+            status=$?
+            set -e
+            printf '%s\n' "$out"
+            if [ "$status" -eq 0 ]; then
+              echo "Migrations are up to date on the remote project."
+              exit 0
+            fi
+            version="$(printf '%s\n' "$out" | sed -n 's/.*Applying migration \([0-9][0-9]*\).*/\1/p' | tail -n 1)"
+            if [ -n "$version" ] && printf '%s\n' "$out" | grep -Eqi 'already exists|duplicate key'; then
+              echo "Objects for ${version} already exist. Marking it applied in migration history."
+              supabase migration repair "$version" --status applied --remote --yes
+              attempt=$((attempt + 1))
+              continue
+            fi
+            echo "Migration push failed for a reason other than an existing object."
+            exit "$status"
+          done
+          echo "Too many repair retries."
+          exit 1
