@@ -1,7 +1,8 @@
-# Weekly OpenStreetMap import. Does not scrape Google Maps.
+# Daily OpenStreetMap import. One grid square (or the leftover batch from
+# yesterday), then it stops. The checkpoint lives in osm_import_state.
+# Does not scrape Google Maps.
 # Add repository secrets NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
 # before the scheduled run can write to the database.
-# Manual dispatch can do a dry run that only uploads JSON.
 
 name: Import OSM buildings
 
@@ -13,7 +14,8 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "0 3 * * 1"
+    # 03:00 UTC is 10:00 in Bangkok.
+    - cron: "0 3 * * *"
 
 jobs:
   import:
@@ -31,9 +33,9 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            npm run import:buildings -- --dry-run --out data/osm-buildings.json
+            npm run import:buildings:daily -- --dry-run --out data/osm-buildings.json
           else
-            npm run import:buildings
+            npm run import:buildings:daily
           fi
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.dry_run }}

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "import:buildings": "tsx scripts/import-buildings-osm.ts",
     "import:buildings:dry": "tsx scripts/import-buildings-osm.ts --dry-run",
+    "import:buildings:daily": "tsx scripts/import-buildings-osm.ts --daily",
     "seed:sql": "tsx scripts/generate-sample-seed.ts"
   },
   "dependencies": {
