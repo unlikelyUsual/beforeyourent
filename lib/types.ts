@@ -1,9 +1,8 @@
 /**
- * Shared types for the prototype and the Supabase-backed directory.
+ * Shared types for the directory and reviews.
  *
- * Demo mode (no Supabase env) and live mode share these shapes so the
- * same cards can render fictional samples, browser-only notes, and
- * reviews posted by a signed-in member.
+ * Without Supabase env vars the app runs in demo mode with an empty catalog.
+ * Live mode reads OpenStreetMap buildings and member reviews from Supabase.
  */
 
 export type AppMode = "demo" | "live";
@@ -12,7 +11,7 @@ export type ReviewKind = "building" | "unit" | "owner";
 
 export type PersonaRole = "Owner" | "Agent";
 
-/** Pretend attachment choices. Nothing here is a real document. */
+/** Pretend attachment choices in the local demo form. Nothing here is a real document. */
 export type EvidenceChoice = "none" | "sample-lease" | "sample-bill" | "sample-chat";
 
 export type BuildingSource = "sample" | "osm" | "suggestion";
@@ -23,22 +22,16 @@ export type Building = {
   name: string;
   /** Thai name when we have one. Hidden when it matches `name`. */
   nameTh: string | null;
-  /**
-   * Life Asoke uses a recognizable name only as an illustration.
-   * Every other sample building name was invented.
-   */
+  /** Legacy column from removed seed rows. Always false for OpenStreetMap imports. */
   illustrativeName: boolean;
-  /** Sample area label, or the district from OpenStreetMap. */
   district: string;
   address: string;
-  /** Invented for samples. OpenStreetMap rows leave this empty. */
   yearOpened: number | null;
   floors: number | null;
   /** Unit types only. Exact unit numbers are intentionally absent. */
   unitTypes: string[];
   amenities: string[];
   summary: string;
-  /** Invented transit sentence for samples. Not a measured walk time. */
   transitNote: string;
   lat: number | null;
   lng: number | null;
@@ -48,11 +41,11 @@ export type Building = {
    */
   imageUrl: string | null;
   source: BuildingSource;
-  /** `sample/life-asoke`, `way/123`, or `suggestion/<uuid>`. */
+  /** `way/123`, `node/123`, or `suggestion/<uuid>`. */
   sourceId: string | null;
-  /** ODbL credit for OpenStreetMap rows. Null for invented samples. */
+  /** ODbL credit for OpenStreetMap rows. */
   attribution: string | null;
-  /** True for the fictional seed. The UI keeps the amber sample label. */
+  /** Legacy seed flag. Live queries exclude these rows. */
   isSample: boolean;
 };
 
@@ -60,9 +53,9 @@ export type ReviewCore = {
   id: string;
   buildingSlug: string;
   kind: ReviewKind;
-  /** Public byline. A username, or the fictional sample label. Never an email. */
+  /** Public byline. A username. Never an email. */
   authorLabel: string;
-  /** Profile avatar when the author has one. Missing or null for samples and older rows. */
+  /** Profile avatar when the author has one. */
   authorAvatarUrl?: string | null;
   stayLabel: string;
   unitType: string | null;
@@ -82,19 +75,14 @@ export type ReviewCore = {
   createdAt: string;
 };
 
-export type SampleReview = ReviewCore & {
-  /** Invented count of "helpful" marks. Not a live counter. */
-  sampleHelpfulMarks: number;
-};
-
 export type DemoReview = ReviewCore & {
   source: "browser-demo";
   evidenceChoice: EvidenceChoice;
 };
 
-export type ReviewSource = "fictional-sample" | "browser-demo" | "member";
+export type ReviewSource = "browser-demo" | "member";
 
-/** One shape for cards that mix samples, browser notes, and member reviews. */
+/** One shape for cards that mix browser notes and member reviews. */
 export type ListedReview = ReviewCore & {
   source: ReviewSource;
   sampleHelpfulMarks: number | null;

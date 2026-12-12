@@ -16,12 +16,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const building = await getBuildingBySlug(slug);
   if (!building) return { title: "Building not found" };
-  const mode = getAppMode();
   return {
-    title: mode === "demo" || building.isSample ? `${building.name} sample page` : building.name,
-    description: building.isSample
-      ? `Fictional sample notes for the page named ${building.name}.`
-      : `Rental notes for ${building.name}.`,
+    title: building.name,
+    description: `Rental notes for ${building.name}.`,
   };
 }
 

@@ -20,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     description:
       mode === "demo"
-        ? "A local prototype for reading fictional sample rental notes and trying a demo review form. Not a live review service."
+        ? "Add Supabase env vars to load the Bangkok OpenStreetMap directory and publish reviews."
         : description,
     robots: { index: false, follow: false },
     openGraph: {

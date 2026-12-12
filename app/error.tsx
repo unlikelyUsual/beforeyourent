@@ -10,8 +10,8 @@ export default function Error({ reset }: { error: Error; reset: () => void }) {
       <EmptyState
         tone="error"
         titleAs="h1"
-        title="This demo page hit a problem"
-        body="Trying again reloads this view. The fictional sample data is part of the app and is still on this computer."
+        title="Something went wrong"
+        body="Trying again reloads this view."
         action={
           <Button type="button" className="h-10" onClick={() => reset()}>
             Try again

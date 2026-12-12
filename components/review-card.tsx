@@ -1,4 +1,3 @@
-import { FictionalStamp } from "@/components/fictional-stamp";
 import { StarRating } from "@/components/star-rating";
 import { TenancyDialog } from "@/components/tenancy-dialog";
 import { UserAvatar } from "@/components/user-avatar";
@@ -8,7 +7,7 @@ import { formatDisplayDate } from "@/lib/format";
 import { RATING_FIELDS } from "@/lib/ratings";
 import type { ListedReview } from "@/lib/types";
 
-/** One fictional sample, one browser demo, or one member review. */
+/** One browser demo or member review. */
 export function ReviewCard({ review }: { review: ListedReview }) {
   const fields = RATING_FIELDS[review.kind];
   const savedHere = review.source === "browser-demo";
@@ -22,9 +21,13 @@ export function ReviewCard({ review }: { review: ListedReview }) {
             Member
           </Badge>
         ) : savedHere ? (
-          <FictionalStamp>Saved in this browser</FictionalStamp>
+          <Badge variant="outline" className="h-auto px-2 py-0.5">
+            Saved in this browser
+          </Badge>
         ) : (
-          <FictionalStamp />
+          <Badge variant="outline" className="h-auto px-2 py-0.5">
+            Review
+          </Badge>
         )}
         <span className="text-xs text-muted-foreground">{KIND_LABEL[review.kind]}</span>
         {review.tenancyMarkedVerified ? <TenancyDialog /> : null}
@@ -42,7 +45,7 @@ export function ReviewCard({ review }: { review: ListedReview }) {
             {review.personaName
               ? member
                 ? ` · ${review.personaRole}: ${review.personaName}`
-                : ` · Fictional ${review.personaRole?.toLowerCase()}: ${review.personaName}`
+                : ` · ${review.personaRole}: ${review.personaName}`
               : ""}
             {" · "}
             {formatDisplayDate(review.createdAt)}
@@ -87,11 +90,7 @@ export function ReviewCard({ review }: { review: ListedReview }) {
         <p className="mt-4 text-xs leading-5 text-muted-foreground">
           Posted under the username {review.authorLabel}. The email address is not shown.
         </p>
-      ) : (
-        <p className="mt-4 text-xs text-muted-foreground">
-          Sample helpful marks: {review.sampleHelpfulMarks ?? 0}. This number was invented with the note.
-        </p>
-      )}
+      ) : null}
     </article>
   );
 }

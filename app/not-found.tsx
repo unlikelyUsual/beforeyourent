@@ -8,11 +8,11 @@ export default function NotFound() {
     <PageShell>
       <EmptyState
         titleAs="h1"
-        title="That page is not in the sample"
-        body="This prototype only includes a handful of invented buildings. Life Asoke is the illustrative example."
+        title="Page not found"
+        body="That building or route is not in the directory."
         action={
           <Button asChild className="h-10">
-            <Link href="/">Back to the sample list</Link>
+            <Link href="/">Back to buildings</Link>
           </Button>
         }
       />

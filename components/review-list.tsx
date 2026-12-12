@@ -19,22 +19,14 @@ type ReviewListProps = {
 };
 
 const intro: Record<ReviewKind, string> = {
-  building: "Notes about shared spaces, staff, and the stay in general. All of the shipped notes are fictional.",
+  building: "Notes about shared spaces, staff, and the stay in general.",
   unit: "Notes about a unit type, such as a 1-bedroom. Exact unit numbers are left out on purpose.",
-  owner:
-    "Owner and agent names here are fictional personas. They are not real people, and the notes are not allegations.",
+  owner: "Notes about an owner or agent. The review shows your username, not your email.",
 };
 
 /** Filters and sort for one review tab. */
 export function ReviewList({ kind, reviews, unitTypes, buildingSlug, mode }: ReviewListProps) {
   const live = mode === "live";
-  const introText: Record<ReviewKind, string> = live
-    ? {
-        building: "Notes about shared spaces, staff, and the stay in general.",
-        unit: "Notes about a unit type, such as a 1-bedroom. Exact unit numbers are left out on purpose.",
-        owner: "Notes about an owner or agent. The review shows your username, not your email.",
-      }
-    : intro;
   const [minimum, setMinimum] = useState("0");
   const [sort, setSort] = useState<ReviewSort>("newest");
   const [unitType, setUnitType] = useState("all");
@@ -60,7 +52,7 @@ export function ReviewList({ kind, reviews, unitTypes, buildingSlug, mode }: Rev
 
   return (
     <div className="mt-4">
-      <p className="text-sm leading-6 text-muted-foreground">{introText[kind]}</p>
+      <p className="text-sm leading-6 text-muted-foreground">{intro[kind]}</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <div className="grid gap-1.5">
           <Label htmlFor={`${kind}-minimum`}>Minimum overall</Label>
@@ -119,7 +111,7 @@ export function ReviewList({ kind, reviews, unitTypes, buildingSlug, mode }: Rev
             body={
               live
                 ? "Lower the minimum score, choose all unit types, or write a review."
-                : "Lower the minimum score, choose all unit types, or write a demo review. Shipped notes stay fictional either way."
+                : "Connect Supabase and sign in to publish reviews for this building."
             }
             action={
               <div className="flex flex-wrap justify-center gap-2">
@@ -133,11 +125,11 @@ export function ReviewList({ kind, reviews, unitTypes, buildingSlug, mode }: Rev
                 >
                   Reset filters
                 </Button>
-                <Button asChild>
-                  <Link href={`/buildings/${buildingSlug}/review`}>
-                    {live ? "Write a review" : "Write a demo review"}
-                  </Link>
-                </Button>
+                {live ? (
+                  <Button asChild>
+                    <Link href={`/buildings/${buildingSlug}/review`}>Write a review</Link>
+                  </Button>
+                ) : null}
               </div>
             }
           />

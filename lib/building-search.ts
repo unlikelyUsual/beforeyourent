@@ -1,6 +1,6 @@
 /**
  * Search used by the home page.
- * "Life asok" matches "Life Asoke": each word must appear, and a word
+ * "asok tower" matches "Asoke Tower": each word must appear, and a word
  * matches when it is the start of a name (asok → asoke).
  */
 

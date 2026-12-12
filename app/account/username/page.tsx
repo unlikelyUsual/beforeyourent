@@ -31,7 +31,7 @@ export default async function UsernamePage({ searchParams }: PageProps) {
             Without the Supabase env vars, the app stays in demo mode and does not create accounts.
           </p>
           <Button asChild className="mt-5 h-10">
-            <Link href="/">Back to sample buildings</Link>
+            <Link href="/">Back to buildings</Link>
           </Button>
         </div>
       </PageShell>

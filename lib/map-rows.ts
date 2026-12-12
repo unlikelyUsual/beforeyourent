@@ -90,7 +90,6 @@ export function mapReviewRow(value: unknown, buildingSlug: string): ListedReview
   if (!isRecord(value) || typeof value.id !== "string") {
     throw new Error("Review row is missing an id.");
   }
-  const isSample = value.is_sample === true;
   const createdAt = text(value.created_at) ?? "";
   const profileRaw = value.profiles;
   const profile = Array.isArray(profileRaw) ? profileRaw[0] : profileRaw;
@@ -110,10 +109,10 @@ export function mapReviewRow(value: unknown, buildingSlug: string): ListedReview
     body: text(value.body) ?? "",
     pros: text(value.pros) ?? "",
     cons: text(value.cons) ?? "",
-    tenancyMarkedVerified: isSample && value.tenancy_marked_verified === true,
+    tenancyMarkedVerified: false,
     createdAt,
-    source: isSample ? "fictional-sample" : "member",
-    sampleHelpfulMarks: isSample ? numberOrNull(value.sample_helpful_marks) : null,
+    source: "member",
+    sampleHelpfulMarks: null,
     evidenceChoice: null,
   };
 }
