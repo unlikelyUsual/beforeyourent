@@ -55,9 +55,24 @@ type PhotonFeature = {
     district?: string;
     city?: string;
     postcode?: string;
+    country?: string;
     countrycode?: string;
+    state?: string;
   };
 };
+
+function isThailand(countrycode: string | undefined, country: string | undefined) {
+  if (countrycode) return countrycode.toUpperCase() === "TH";
+  if (!country) return true;
+  const value = country.toLowerCase();
+  return value === "thailand" || value === "ประเทศไทย";
+}
+
+function isBangkokLabel(value: string | undefined) {
+  if (!value) return true;
+  const label = value.toLowerCase();
+  return label.includes("bangkok") || label.includes("krung thep") || value.includes("กรุงเทพ");
+}
 
 export function suggestionsFromPhoton(payload: { features?: PhotonFeature[] }): OsmSuggestion[] {
   const suggestions: OsmSuggestion[] = [];
@@ -66,8 +81,9 @@ export function suggestionsFromPhoton(payload: { features?: PhotonFeature[] }): 
     const osmType = props.osm_type ? TYPE_TO_OSM[props.osm_type] : undefined;
     const [lng, lat] = feature.geometry?.coordinates ?? [];
     if (!osmType || typeof props.osm_id !== "number" || !props.name) continue;
-    if (props.countrycode && props.countrycode !== "TH") continue;
-    if (typeof lat === "number" && typeof lng === "number" && !insideBangkok(lat, lng)) continue;
+    if (!isThailand(props.countrycode, props.country)) continue;
+    if (!isBangkokLabel(props.city) || !isBangkokLabel(props.state)) continue;
+    if (typeof lat !== "number" || typeof lng !== "number" || !insideBangkok(lat, lng)) continue;
     const detail = [props.housenumber, props.street, props.locality, props.district, props.city, props.postcode]
       .filter((part) => part && part.trim().length > 0)
       .join(", ");
@@ -119,6 +135,10 @@ export function buildingFromNominatim(place: NominatimPlace) {
 
   const names = place.namedetails ?? {};
   const address = place.address ?? {};
+  const countryCode = address.country_code?.toLowerCase();
+  if (countryCode && countryCode !== "th") return null;
+  const city = address.city ?? address.state ?? "";
+  if (city && !city.toLowerCase().includes("bangkok") && !city.includes("กรุงเทพ")) return null;
   const name = text(names["name:en"]) ?? text(names.name) ?? text(place.name);
   if (!name) return null;
   const nameTh = text(names["name:th"]);
