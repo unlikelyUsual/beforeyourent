@@ -15,6 +15,15 @@ export type OsmSuggestion = {
   detail: string;
 };
 
+/** What the server returns after a suggestion is saved. Both pages use this. */
+export type SelectedOsmPlace = {
+  slug: string;
+  name: string;
+  nameTh: string | null;
+  address: string | null;
+  district: string | null;
+};
+
 const TYPE_TO_OSM: Record<string, OsmSuggestion["osmType"]> = {
   node: "N",
   way: "W",

@@ -26,9 +26,9 @@ export default async function SuggestBuildingPage({ searchParams }: PageProps) {
       <div className="mx-auto max-w-2xl">
         <h1 className="font-heading text-4xl tracking-tight">Suggest a missing building</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          The directory is filled from OpenStreetMap. If a residential building is missing, send its name for an
-          admin to approve. A later version could add a Google Places autocomplete that stores only a place_id, with
-          no scraping.
+          Search OpenStreetMap the same way as the home page. Choosing a result saves that building and fills the
+          name and address below. If it is still missing from the map, type the details yourself and send them for
+          approval.
         </p>
 
         {viewer.mode === "demo" ? (

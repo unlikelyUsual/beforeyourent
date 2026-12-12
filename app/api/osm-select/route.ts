@@ -73,8 +73,16 @@ export async function POST(request: Request) {
     .eq("source_id", row.source_id)
     .maybeSingle();
   if (existingError) return Response.json({ message: existingError.message }, { status: 500 });
+  const saved = {
+    slug: existing && typeof existing.slug === "string" ? existing.slug : row.slug,
+    name: row.name,
+    nameTh: row.name_th,
+    address: row.address_line,
+    district: row.district,
+  };
+
   if (existing && typeof existing.slug === "string") {
-    return Response.json({ slug: existing.slug, name: row.name });
+    return Response.json(saved);
   }
 
   const { error } = await supabase.from("buildings").upsert(
@@ -82,5 +90,5 @@ export async function POST(request: Request) {
     { onConflict: "source,source_id" },
   );
   if (error) return Response.json({ message: error.message }, { status: 500 });
-  return Response.json({ slug: row.slug, name: row.name });
+  return Response.json(saved);
 }
