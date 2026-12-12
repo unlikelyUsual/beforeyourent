@@ -1,28 +1,13 @@
 import { averageOf } from "@/lib/format";
-import type { DemoReview, ListedReview, ReviewKind, SampleReview } from "@/lib/types";
+import type { DemoReview, ListedReview, ReviewKind } from "@/lib/types";
 
 export type ReviewSort = "newest" | "highest" | "lowest";
-
-export function toListedSample(review: SampleReview): ListedReview {
-  return {
-    ...review,
-    source: "fictional-sample",
-    evidenceChoice: null,
-  };
-}
 
 export function toListedDemo(review: DemoReview): ListedReview {
   return {
     ...review,
     sampleHelpfulMarks: null,
   };
-}
-
-export function mergeReviews(sampleReviews: SampleReview[], demoReviews: DemoReview[]) {
-  return [
-    ...demoReviews.map(toListedDemo),
-    ...sampleReviews.map(toListedSample),
-  ];
 }
 
 export function averageOverall(reviews: { ratings: Record<string, number> }[]) {

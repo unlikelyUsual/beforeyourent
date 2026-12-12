@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const mode = getAppMode();
-  return { title: mode === "demo" ? "Explore sample buildings" : "Explore buildings" };
+  return { title: mode === "demo" ? "Connect Supabase" : "Explore buildings" };
 }
 
 type HomeProps = {
@@ -25,7 +25,6 @@ export default async function HomePage({ searchParams }: HomeProps) {
       mode={directory.mode}
       buildings={directory.buildings}
       mapBuildings={mapBuildings}
-      sampleReviews={directory.sampleReviews}
       stats={directory.stats}
       districts={directory.districts}
       initialQuery={q ?? ""}

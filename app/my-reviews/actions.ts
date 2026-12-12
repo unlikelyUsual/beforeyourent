@@ -7,7 +7,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 /** Removes one of the signed-in member's reviews. RLS also enforces ownership. */
 export async function deleteMyReview(formData: FormData) {
-  if (!isSupabaseConfigured()) redirect("/demo-reviews");
+  if (!isSupabaseConfigured()) redirect("/");
   const id = String(formData.get("id") ?? "");
   if (!id) redirect("/my-reviews?error=delete");
 

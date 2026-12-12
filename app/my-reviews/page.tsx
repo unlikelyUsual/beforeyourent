@@ -22,7 +22,7 @@ type PageProps = {
 
 export default async function MyReviewsPage({ searchParams }: PageProps) {
   const viewer = await getViewer();
-  if (viewer.mode === "demo") redirect("/demo-reviews");
+  if (viewer.mode === "demo") redirect("/");
   if (!viewer.userId) redirect("/login?next=/my-reviews");
   if (!viewer.username) redirect("/account/username?next=/my-reviews");
 

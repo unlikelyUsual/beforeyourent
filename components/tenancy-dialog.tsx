@@ -21,9 +21,8 @@ export function TenancyDialog() {
           <DialogDescription>{TENANCY_BODY}</DialogDescription>
         </DialogHeader>
         <p className="text-sm leading-6 text-muted-foreground">
-          Nothing is sent to a landlord, an agent, or a payment service. On a fictional sample, the badge was
-          switched on by the author of this prototype. On a review you submit, the badge appears only if you
-          turn it on, and it still does not check anything.
+          Nothing is sent to a landlord, an agent, or a payment service. The badge appears only if you turn it on in
+          the local demo form, and it still does not check anything.
         </p>
       </DialogContent>
     </Dialog>

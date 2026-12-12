@@ -32,7 +32,7 @@ export function LoginForm({ mode, nextPath, errorCode }: { mode: AppMode; nextPa
           turn on accounts.
         </p>
         <Button asChild className="mt-5 h-10">
-          <Link href="/">Back to sample buildings</Link>
+          <Link href="/">Back to buildings</Link>
         </Button>
       </div>
     );

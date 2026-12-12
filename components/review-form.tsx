@@ -190,7 +190,7 @@ export function ReviewForm({
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {live
                 ? `The review for ${building.name} is stored under the username ${username}. Your email is not shown. Saving this subject again updates the same review.`
-                : `The demo review for ${building.name} is in local storage on this computer. It was not uploaded, emailed, or checked. Refreshing the page keeps it. Clearing site data, or the reset button under Your demo reviews, removes it.`}
+                : `The demo review for ${building.name} is in local storage on this computer. It was not uploaded, emailed, or checked. Refreshing the page keeps it. Clearing site data removes it.`}
             </p>
             {previewName ? (
               <p className="mt-3 text-sm text-muted-foreground">
@@ -204,7 +204,7 @@ export function ReviewForm({
                 </Link>
               </Button>
               <Button asChild variant="outline" className="h-10">
-                <Link href={live ? "/my-reviews" : "/demo-reviews"}>{live ? "My reviews" : "Your demo reviews"}</Link>
+                <Link href={live ? "/my-reviews" : "/"}>{live ? "My reviews" : "Back to explore"}</Link>
               </Button>
             </div>
           </div>
@@ -266,7 +266,7 @@ export function ReviewForm({
           <Link href={`/buildings/${building.slug}`} className="underline-offset-4 hover:underline">
             {building.name}
           </Link>
-          {live ? (building.isSample ? " · fictional sample" : " · directory") : " · fictional sample page"}
+          {live ? " · directory" : " · local demo"}
         </p>
         <h1 className="mt-2 font-heading text-3xl tracking-tight">
           {live ? (existing ? "Edit your review" : "Write a review") : "Write a demo review"}

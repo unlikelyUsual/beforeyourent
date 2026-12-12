@@ -13,8 +13,7 @@
     "import:buildings:daily": "tsx scripts/import-buildings-osm.ts --daily",
     "db:link": "supabase link",
     "db:status": "supabase migration list --remote",
-    "db:push": "supabase db push --yes --remote",
-    "seed:sql": "tsx scripts/generate-sample-seed.ts"
+    "db:push": "supabase db push --yes --remote"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

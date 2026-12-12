@@ -26,7 +26,7 @@ export const RATING_FIELDS: Record<
     { key: "condition", label: "Condition", hint: "Wear described in the sample." },
   ],
   owner: [
-    { key: "overall", label: "Overall", hint: "This fictional persona overall." },
+    { key: "overall", label: "Overall", hint: "This owner or agent overall." },
     { key: "responsiveness", label: "Responsiveness", hint: "Reply speed in the sample story." },
     { key: "fairness", label: "Fairness", hint: "How even the sample story felt." },
     { key: "communication", label: "Communication", hint: "How clear the sample notes were." },

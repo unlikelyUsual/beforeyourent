@@ -12,14 +12,11 @@ import type { AppMode } from "@/lib/types";
 
 function linksFor(mode: AppMode) {
   if (mode === "demo") {
-    return [
-      { href: "/", label: "Explore" },
-      { href: "/demo-reviews", label: "Your demo reviews" },
-    ];
+    return [{ href: "/", label: "Explore" }];
   }
   return [
-      { href: "/", label: "Explore" },
-      { href: "/my-reviews", label: "My reviews" },
+    { href: "/", label: "Explore" },
+    { href: "/my-reviews", label: "My reviews" },
     { href: "/suggest-building", label: "Suggest a building" },
   ];
 }

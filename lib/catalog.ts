@@ -1,34 +1,23 @@
 /**
- * Reads the directory.
+ * Reads the directory from Supabase.
  *
- * Demo mode (env vars missing) returns the fictional sample list and never
- * opens a network connection. Live mode reads Supabase with the anon key.
- * Row Level Security still applies: this module only selects public columns.
+ * Without Supabase env vars the app returns an empty directory (no fictional
+ * sample catalog). Live queries exclude `is_sample` rows.
  */
 
 import { mapBuildingRow, mapReviewRow } from "@/lib/map-rows";
-import {
-  getSampleReviewsForBuilding,
-  listAreas,
-  listBuildings,
-  listSampleReviews,
-  getBuilding as getSampleBuilding,
-} from "@/lib/sample-data";
 import { createClient } from "@/lib/supabase/server";
 import { getAppMode } from "@/lib/supabase/env";
-import { toListedSample } from "@/lib/review-query";
 import { averageOverall } from "@/lib/review-query";
 import { buildingSearchScore, searchWords } from "@/lib/building-search";
 import { DIRECTORY_PAGE_SIZE, type BuildingStats } from "@/lib/directory";
-import type { AppMode, Building, ListedReview, SampleReview } from "@/lib/types";
+import type { AppMode, Building, ListedReview } from "@/lib/types";
 
 export type { BuildingStats };
 
 export type DirectoryData = {
   mode: AppMode;
   buildings: Building[];
-  /** Fictional reviews. Empty in live mode; the browser store is separate. */
-  sampleReviews: SampleReview[];
   /** Live mode only. Keyed by building id. */
   stats: Record<string, BuildingStats>;
   districts: string[];
@@ -63,7 +52,6 @@ function searchClauses(words: string[], withPrefix: boolean) {
     for (const column of SEARCH_COLUMNS) {
       clauses.push(`${column}.ilike."%${safe}%"`);
     }
-    // "asok" is the start of "Asoke", so a whole-phrase ilike would miss it.
     if (withPrefix && /^[a-z0-9]+$/i.test(safe) && safe.length >= 3) {
       const pattern = `(^|[^[:alnum:]])${safe}`;
       clauses.push(`name.imatch."${pattern}"`);
@@ -73,19 +61,19 @@ function searchClauses(words: string[], withPrefix: boolean) {
   return clauses;
 }
 
+function emptyDirectory(mode: AppMode): DirectoryData {
+  return {
+    mode,
+    buildings: [],
+    stats: {},
+    districts: [],
+    total: 0,
+  };
+}
+
 export async function loadDirectory(filters: { query?: string; district?: string }): Promise<DirectoryData> {
   const mode = getAppMode();
-  if (mode === "demo") {
-    const buildings = listBuildings();
-    return {
-      mode,
-      buildings,
-      sampleReviews: listSampleReviews(),
-      stats: {},
-      districts: listAreas(),
-      total: buildings.length,
-    };
-  }
+  if (mode === "demo") return emptyDirectory(mode);
 
   const supabase = await createClient();
   const words = searchWords(filters.query ?? "");
@@ -94,6 +82,7 @@ export async function loadDirectory(filters: { query?: string; district?: string
     let request = supabase
       .from("buildings")
       .select(BUILDING_COLUMNS, { count: "exact" })
+      .eq("is_sample", false)
       .order("name", { ascending: true })
       .limit(words.length > 0 ? SEARCH_FETCH : DIRECTORY_PAGE_SIZE);
     const clauses = searchClauses(words, withPrefix);
@@ -133,7 +122,6 @@ export async function loadDirectory(filters: { query?: string; district?: string
   return {
     mode,
     buildings,
-    sampleReviews: [],
     stats,
     districts,
     total: count ?? buildings.length,
@@ -151,10 +139,11 @@ async function statsForBuildings(ids: string[]) {
   const { data, error } = await supabase
     .from("reviews")
     .select("building_id, kind, ratings, is_sample")
+    .eq("is_sample", false)
     .in("building_id", ids);
   if (error) throw new Error(`Could not load review scores: ${error.message}`);
 
-  const grouped = new Map<string, { kind: string; ratings: Record<string, number>; isSample: boolean }[]>();
+  const grouped = new Map<string, { kind: string; ratings: Record<string, number> }[]>();
   for (const row of data ?? []) {
     if (!row || typeof row.building_id !== "string") continue;
     const bucket = grouped.get(row.building_id) ?? [];
@@ -165,7 +154,6 @@ async function statsForBuildings(ids: string[]) {
     bucket.push({
       kind: typeof row.kind === "string" ? row.kind : "",
       ratings,
-      isSample: row.is_sample === true,
     });
     grouped.set(row.building_id, bucket);
   }
@@ -173,21 +161,21 @@ async function statsForBuildings(ids: string[]) {
   for (const [id, reviews] of grouped) {
     const entry = stats[id];
     if (!entry) continue;
-    entry.sampleCount = reviews.filter((review) => review.isSample).length;
-    entry.memberCount = reviews.length - entry.sampleCount;
+    entry.memberCount = reviews.length;
     entry.score = averageOverall(reviews.filter((review) => review.kind === "building"));
   }
   return stats;
 }
 
 export async function getBuildingBySlug(slug: string): Promise<Building | null> {
-  if (getAppMode() === "demo") return getSampleBuilding(slug);
+  if (getAppMode() === "demo") return null;
 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("buildings")
     .select(BUILDING_COLUMNS)
     .eq("slug", slug)
+    .eq("is_sample", false)
     .maybeSingle();
   if (error) throw new Error(`Could not load that building: ${error.message}`);
   return data ? mapBuildingRow(data) : null;
@@ -200,20 +188,13 @@ export type MapDirectoryBuilding = {
 
 /** Latest buildings that have coordinates, for the landing map pins. */
 export async function loadMapBuildings(): Promise<MapDirectoryBuilding[]> {
-  if (getAppMode() === "demo") {
-    const buildings = listBuildings().filter(
-      (building) => typeof building.lat === "number" && typeof building.lng === "number",
-    );
-    return buildings.map((building) => {
-      const reviews = getSampleReviewsForBuilding(building.slug).filter((review) => review.kind === "building");
-      return { building, score: averageOverall(reviews) };
-    });
-  }
+  if (getAppMode() === "demo") return [];
 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("buildings")
     .select(BUILDING_COLUMNS)
+    .eq("is_sample", false)
     .not("lat", "is", null)
     .not("lng", "is", null)
     .order("updated_at", { ascending: false })
@@ -229,15 +210,14 @@ export async function loadMapBuildings(): Promise<MapDirectoryBuilding[]> {
 }
 
 export async function getReviewsForBuilding(building: Building): Promise<ListedReview[]> {
-  if (getAppMode() === "demo") {
-    return getSampleReviewsForBuilding(building.slug).map(toListedSample);
-  }
+  if (getAppMode() === "demo") return [];
 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("reviews")
     .select(REVIEW_COLUMNS)
     .eq("building_id", building.id)
+    .eq("is_sample", false)
     .order("created_at", { ascending: false });
   if (error) throw new Error(`Could not load reviews: ${error.message}`);
   return (data ?? []).map((row) => mapReviewRow(row, building.slug));
@@ -271,6 +251,7 @@ export async function getMyReviews(userId: string): Promise<MyReview[]> {
       "id, author_label, kind, stay_label, unit_type, persona_name, persona_role, ratings, title, body, pros, cons, tenancy_marked_verified, is_sample, sample_helpful_marks, created_at, profiles ( username, avatar_url ), buildings ( slug, name )",
     )
     .eq("user_id", userId)
+    .eq("is_sample", false)
     .order("created_at", { ascending: false });
   if (error) throw new Error(`Could not load your reviews: ${error.message}`);
 

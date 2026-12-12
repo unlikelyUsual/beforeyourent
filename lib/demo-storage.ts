@@ -1,10 +1,8 @@
 /**
- * Browser-only storage for demo reviews.
+ * Browser-only storage for demo reviews when Supabase is not configured.
  *
  * Reviews typed into the form stay in localStorage on this computer.
- * They are never uploaded. Clearing site data, or the reset button,
- * removes them. Sample reviews in lib/sample-data.ts are separate
- * and are not stored here.
+ * They are never uploaded. Clearing site data removes them.
  */
 
 import type { DemoReview, DemoStore } from "@/lib/types";
