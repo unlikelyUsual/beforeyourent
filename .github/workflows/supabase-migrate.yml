@@ -1,8 +1,8 @@
 # Applies new files under supabase/migrations/ to the linked Supabase project.
-# Only runs migrations that are not already recorded in supabase_migrations.schema_migrations.
+# Only runs migrations that are not already recorded remotely.
 #
 # Required repository secrets:
-#   SUPABASE_ACCESS_TOKEN  — Account → Access Tokens (https://supabase.com/dashboard/account/tokens)
+#   SUPABASE_ACCESS_TOKEN  — Account → Access Tokens
 #   SUPABASE_PROJECT_ID    — Project Settings → General → Reference ID
 #   SUPABASE_DB_PASSWORD   — Project Settings → Database → Database password
 #
@@ -39,7 +39,9 @@ jobs:
             echo "Add those repository secrets, then re-run this workflow."
             exit 1
           fi
-          supabase link --project-ref "$SUPABASE_PROJECT_ID" -p "$SUPABASE_DB_PASSWORD"
-          echo "Migration status (local vs remote):"
-          supabase migration list
-          supabase db push
+          # Newer CLI links without -p; the DB password comes from SUPABASE_DB_PASSWORD.
+          supabase link --project-ref "$SUPABASE_PROJECT_ID"
+          echo "Migration status (local files vs remote project):"
+          supabase migration list --remote
+          # --remote targets the linked cloud project, not a local Docker stack.
+          supabase db push --yes --remote
