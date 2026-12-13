@@ -2,7 +2,7 @@
 
 A Next.js app for reading Bangkok rental notes. Buildings, unit types, and owners or agents are rated separately. Exact unit numbers are not collected, and a public review shows a username, never an email.
 
-Connect Supabase to load the directory. Without the env vars the home page stays empty. Rows come from OpenStreetMap (real names and locations under the [Open Database License](https://opendatacommons.org/licenses/odbl/)) and from approved member suggestions.
+Connect Supabase to load the directory. Without the env vars the home page stays empty locally. Railway always runs live mode and the build fails if `NEXT_PUBLIC_SUPABASE_URL` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` are missing. Rows come from OpenStreetMap (real names and locations under the [Open Database License](https://opendatacommons.org/licenses/odbl/)) and from approved member suggestions.
 
 ## Prerequisites
 
@@ -66,8 +66,19 @@ npm start
    Find the URL and keys under **Project Settings → API**. The service role key bypasses Row Level Security. Do not prefix it with `NEXT_PUBLIC_` and do not put it in client code.
 4. Restart `npm run dev`. Next.js reads `.env.local` at startup, and `NEXT_PUBLIC_` values are also baked in at build time.
 5. **Authentication → URL configuration**
-   - Site URL: `http://localhost:3000`
-   - Redirect URLs: `http://localhost:3000/auth/callback`
+   - Site URL: `http://localhost:3000` (and the Railway URL in production, e.g. `https://beforeyourent-production.up.railway.app`)
+   - Redirect URLs: `http://localhost:3000/auth/callback` and `https://beforeyourent-production.up.railway.app/auth/callback`
+
+### Railway (production)
+
+The Railway service must have these variables (build and runtime):
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+Optional for the import script if you ever run it on Railway: `SUPABASE_SERVICE_ROLE_KEY`.
+
+`npm run build` calls `scripts/check-railway-env.mjs`, which exits non-zero on Railway when those public vars are missing, so the host cannot ship demo mode by accident.
 6. **Authentication → Providers**
    - Email: leave it on. Magic links use the “Magic Link” email template. The free SMTP has a low rate limit. Open the link in the same browser you requested it from.
    - Google: create an OAuth client in Google Cloud. The authorized redirect URI Google needs is `https://YOUR_PROJECT.supabase.co/auth/v1/callback`. Paste the client id and secret into the Google provider in Supabase.
