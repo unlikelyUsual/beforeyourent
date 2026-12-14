@@ -31,11 +31,17 @@ import { isSamePlace, type Place } from "../lib/osm/duplicates";
 import { dedupeBuildings, normalizeElement, type NormalizedBuilding, type OsmElement } from "../lib/osm/normalize";
 import { bangkokTiles, tileOwnsPoint, type MapTile } from "../lib/osm/tiles";
 
-const USER_AGENT = "BeforeYouRent/0.1 (Bangkok residential directory; OpenStreetMap ODbL import)";
-/** Tried in order. The second is used only after the first has failed its retries. */
+/** Identify the client so public mirrors can contact the project if needed. */
+const USER_AGENT =
+  "BeforeYouRent/0.1 (+https://github.com/unlikelyUsual/beforeyourent; OSM ODbL Bangkok residential import)";
+/**
+ * Tried in order. Keep this short and polite: a few retries on one host, then
+ * move on. Public Overpass mirrors rate-limit aggressive clients.
+ */
 const OVERPASS_URLS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
 ];
 /** Bangkok admin relation 92277 → Overpass area id 3600000000 + relation id. */
 const BANGKOK_AREA_ID = 3_600_092_277;
@@ -43,6 +49,14 @@ const BUILDING_TAGS = "^(apartments|residential|condominium|dormitory)$";
 
 const DEFAULT_BATCH = 200;
 const STATE_ID = "bangkok";
+/** Per-request timeout. Tile queries are smaller than the city-wide fallback. */
+const OVERPASS_TIMEOUT_MS = 90_000;
+/** Network / DNS / connect failures before switching hosts. */
+const NETWORK_ATTEMPTS = 2;
+/** Busy / HTML / rate-limit responses before switching hosts. */
+const BUSY_ATTEMPTS = 2;
+/** Pause between hosts so we do not hammer the next mirror. */
+const BETWEEN_HOST_MS = 3_000;
 
 type BuildingRow = ReturnType<typeof publicRow>;
 
@@ -151,12 +165,70 @@ const TILES = [
 /** A 502 from a busy server is not "too large". Only a real query failure should split into tiles. */
 function queryTooLarge(status: number, body: string) {
   if (status === 504) return true;
+  if (isHtmlBody(body)) return false;
   return /runtime error|query timed out|out of memory/i.test(body);
 }
 
+function isHtmlBody(body: string) {
+  const start = body.trimStart().slice(0, 80).toLowerCase();
+  return (
+    start.startsWith("<!doctype") ||
+    start.startsWith("<html") ||
+    start.startsWith("<?xml") ||
+    start.includes("<html")
+  );
+}
+
+function looksLikeJsonObject(body: string) {
+  return body.trimStart().startsWith("{");
+}
+
+/** Mirrors sometimes return HTTP 200 with an HTML apologypage or rate-limit shell. */
+function isTransientOverpassBody(status: number, body: string) {
+  if (status === 429 || status === 502 || status === 503 || status === 504 || status >= 500) {
+    return true;
+  }
+  if (isHtmlBody(body)) return true;
+  if (/rate[_ ]?limited|too many requests|remutex|please try again|gateway time-?out/i.test(body)) {
+    return true;
+  }
+  if (status === 200 && !looksLikeJsonObject(body)) return true;
+  return false;
+}
+
+/** Include `error.cause` so Actions logs show DNS/TLS/reset, not only "fetch failed". */
+function formatUnknownError(error: unknown) {
+  if (!(error instanceof Error)) return String(error);
+  const parts = [error.message || error.name || "Error"];
+  let current: unknown = error.cause;
+  for (let depth = 0; depth < 4 && current != null; depth += 1) {
+    if (current instanceof Error) {
+      parts.push(current.message || current.name || "Error");
+      current = current.cause;
+      continue;
+    }
+    parts.push(String(current));
+    break;
+  }
+  return parts.join(" → ");
+}
+
+class OverpassResponseError extends Error {
+  readonly fatal: boolean;
+
+  constructor(message: string, fatal = false) {
+    super(message);
+    this.name = "OverpassResponseError";
+    this.fatal = fatal;
+  }
+}
+
 async function overpassOnce(endpoint: string, query: string): Promise<OsmElement[]> {
-  let lastError = "Overpass did not respond";
-  for (let attempt = 1; attempt <= 4; attempt += 1) {
+  let lastError = `${endpoint}: Overpass did not respond`;
+  let networkAttempt = 0;
+  let busyAttempt = 0;
+
+  while (networkAttempt < NETWORK_ATTEMPTS || busyAttempt < BUSY_ATTEMPTS) {
     try {
       const response = await fetch(endpoint, {
         method: "POST",
@@ -166,39 +238,60 @@ async function overpassOnce(endpoint: string, query: string): Promise<OsmElement
           "User-Agent": USER_AGENT,
         },
         body: new URLSearchParams({ data: query }),
-        signal: AbortSignal.timeout(200_000),
+        signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS),
       });
       const body = await response.text();
-      const looksLikeJson = body.trimStart().startsWith("{");
-      if (response.ok && looksLikeJson) {
+      if (response.ok && looksLikeJsonObject(body)) {
         const json = JSON.parse(body) as { elements?: OsmElement[] };
         return json.elements ?? [];
       }
-      lastError = `${endpoint} HTTP ${response.status}: ${body.slice(0, 180)}`;
+
+      const snippet = body.slice(0, 180).replace(/\s+/g, " ").trim();
+      lastError = `${endpoint} HTTP ${response.status}: ${snippet}`;
+
       if (queryTooLarge(response.status, body) && response.status !== 429) {
-        throw new Error(lastError);
+        throw new OverpassResponseError(lastError, true);
       }
-      if (response.status === 429 || response.status >= 500) {
-        const wait = 5000 * attempt * attempt;
-        console.warn(`${lastError}\nWaiting ${wait}ms before retry ${attempt} of 4.`);
+
+      if (isTransientOverpassBody(response.status, body)) {
+        busyAttempt += 1;
+        if (busyAttempt >= BUSY_ATTEMPTS) break;
+        // HTML / odd 200s: fail over quickly. Real 429/5xx: short polite backoff.
+        const wait = isHtmlBody(body) || (response.ok && !looksLikeJsonObject(body))
+          ? 1_200 * busyAttempt
+          : 3_000 * busyAttempt * busyAttempt;
+        console.warn(
+          `${lastError}\nWaiting ${wait}ms before busy retry ${busyAttempt} of ${BUSY_ATTEMPTS - 1} on this host.`,
+        );
         await sleep(wait);
         continue;
       }
-      throw new Error(lastError);
+
+      throw new OverpassResponseError(lastError, true);
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        throw new Error(`${endpoint} timed out`);
+      if (error instanceof OverpassResponseError) throw error;
+
+      const name = error instanceof Error ? error.name : "";
+      if (name === "AbortError" || name === "TimeoutError") {
+        lastError = `${endpoint} timed out after ${OVERPASS_TIMEOUT_MS}ms`;
+      } else {
+        lastError = `${endpoint}: ${formatUnknownError(error)}`;
       }
-      lastError = error instanceof Error ? error.message : "Overpass request failed";
+
       if (queryTooLarge(0, lastError) && !/HTTP 429|HTTP 5/.test(lastError)) {
-        throw error instanceof Error ? error : new Error(lastError);
+        throw new OverpassResponseError(lastError, true);
       }
-      if (attempt === 4) break;
-      const wait = 5000 * attempt * attempt;
-      console.warn(`${lastError}\nWaiting ${wait}ms before retry ${attempt} of 4.`);
+
+      networkAttempt += 1;
+      if (networkAttempt >= NETWORK_ATTEMPTS) break;
+      const wait = 1_500 * networkAttempt;
+      console.warn(
+        `${lastError}\nWaiting ${wait}ms before network retry ${networkAttempt} of ${NETWORK_ATTEMPTS - 1} on this host.`,
+      );
       await sleep(wait);
     }
   }
+
   throw new Error(lastError);
 }
 
@@ -207,14 +300,24 @@ async function overpass(query: string): Promise<OsmElement[]> {
   for (let index = 0; index < OVERPASS_URLS.length; index += 1) {
     const endpoint = OVERPASS_URLS[index];
     if (index > 0) {
-      console.warn("Pausing 8s before the next Overpass server.");
-      await sleep(8000);
+      console.warn(`Pausing ${BETWEEN_HOST_MS}ms before the next Overpass server.`);
+      await sleep(BETWEEN_HOST_MS);
     }
+    console.log(`Overpass host ${index + 1}/${OVERPASS_URLS.length}: ${endpoint}`);
     try {
       return await overpassOnce(endpoint, query);
     } catch (error) {
       lastError = error instanceof Error ? error.message : lastError;
       console.warn(lastError);
+      if (
+        error instanceof OverpassResponseError &&
+        error.fatal &&
+        queryTooLarge(0, lastError) &&
+        !/HTTP 429/.test(lastError)
+      ) {
+        // City-wide query is too large for every host; let the caller split tiles.
+        throw error;
+      }
     }
   }
   throw new Error(lastError);
