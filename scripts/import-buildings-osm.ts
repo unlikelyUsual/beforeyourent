@@ -23,7 +23,10 @@
  * Row Level Security. Do not expose that key in the Next.js app.
  */
 
+import dns from "node:dns";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import { dirname, resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { OSM_ATTRIBUTION, OSM_LICENSE } from "../lib/buildings";
@@ -31,17 +34,23 @@ import { isSamePlace, type Place } from "../lib/osm/duplicates";
 import { dedupeBuildings, normalizeElement, type NormalizedBuilding, type OsmElement } from "../lib/osm/normalize";
 import { bangkokTiles, tileOwnsPoint, type MapTile } from "../lib/osm/tiles";
 
+/** Prefer A records. GitHub runners often have broken IPv6 and AggregateError on connect. */
+dns.setDefaultResultOrder("ipv4first");
+
 /** Identify the client so public mirrors can contact the project if needed. */
 const USER_AGENT =
   "BeforeYouRent/0.1 (+https://github.com/unlikelyUsual/beforeyourent; OSM ODbL Bangkok residential import)";
 /**
- * Tried in order. Keep this short and polite: a few retries on one host, then
- * move on. Public Overpass mirrors rate-limit aggressive clients.
+ * Distinct public mirrors, tried in order. `kumi` and `private.coffee` share an
+ * IP, so only one of those is listed. Prefer hosts that answer JSON from Actions.
  */
 const OVERPASS_URLS = [
+  "https://overpass.osm.ch/api/interpreter",
+  "https://overpass.openstreetmap.fr/api/interpreter",
+  "https://lz4.overpass-api.de/api/interpreter",
+  "https://z.overpass-api.de/api/interpreter",
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
 ];
 /** Bangkok admin relation 92277 → Overpass area id 3600000000 + relation id. */
 const BANGKOK_AREA_ID = 3_600_092_277;
@@ -56,7 +65,7 @@ const NETWORK_ATTEMPTS = 2;
 /** Busy / HTML / rate-limit responses before switching hosts. */
 const BUSY_ATTEMPTS = 2;
 /** Pause between hosts so we do not hammer the next mirror. */
-const BETWEEN_HOST_MS = 3_000;
+const BETWEEN_HOST_MS = 4_000;
 
 type BuildingRow = ReturnType<typeof publicRow>;
 
@@ -166,6 +175,7 @@ const TILES = [
 function queryTooLarge(status: number, body: string) {
   if (status === 504) return true;
   if (isHtmlBody(body)) return false;
+  if (/at capacity|rate[_ ]?limited|too many requests/i.test(body)) return false;
   return /runtime error|query timed out|out of memory/i.test(body);
 }
 
@@ -183,27 +193,57 @@ function looksLikeJsonObject(body: string) {
   return body.trimStart().startsWith("{");
 }
 
+/** Pull the readable sentence from Overpass HTML/XHTML busy pages. */
+function summarizeOverpassBody(body: string) {
+  const plain = body
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ");
+  const paragraphs = [...plain.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map((match) =>
+    match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+  );
+  const heading = [...plain.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)].map((match) =>
+    match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+  );
+  const candidates = [...heading, ...paragraphs].filter((text) => text.length > 0);
+  if (candidates.length > 0) return candidates.slice(0, 2).join(" — ").slice(0, 240);
+  return plain.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+}
+
 /** Mirrors sometimes return HTTP 200 with an HTML apologypage or rate-limit shell. */
 function isTransientOverpassBody(status: number, body: string) {
   if (status === 429 || status === 502 || status === 503 || status === 504 || status >= 500) {
     return true;
   }
   if (isHtmlBody(body)) return true;
-  if (/rate[_ ]?limited|too many requests|remutex|please try again|gateway time-?out/i.test(body)) {
+  if (
+    /rate[_ ]?limited|too many requests|remutex|please try again|gateway time-?out|at capacity|dispatcher/i.test(
+      body,
+    )
+  ) {
     return true;
   }
   if (status === 200 && !looksLikeJsonObject(body)) return true;
   return false;
 }
 
-/** Include `error.cause` so Actions logs show DNS/TLS/reset, not only "fetch failed". */
+/** Include `error.cause` / AggregateError details, not only "fetch failed". */
 function formatUnknownError(error: unknown) {
   if (!(error instanceof Error)) return String(error);
   const parts = [error.message || error.name || "Error"];
+  if ("errors" in error && Array.isArray((error as AggregateError).errors)) {
+    for (const inner of (error as AggregateError).errors.slice(0, 4)) {
+      parts.push(formatUnknownError(inner));
+    }
+  }
   let current: unknown = error.cause;
   for (let depth = 0; depth < 4 && current != null; depth += 1) {
     if (current instanceof Error) {
       parts.push(current.message || current.name || "Error");
+      if ("errors" in current && Array.isArray((current as AggregateError).errors)) {
+        for (const inner of (current as AggregateError).errors.slice(0, 4)) {
+          parts.push(formatUnknownError(inner));
+        }
+      }
       current = current.cause;
       continue;
     }
@@ -223,43 +263,138 @@ class OverpassResponseError extends Error {
   }
 }
 
+/** All mirrors were busy/unreachable. Daily mode should keep the checkpoint and exit cleanly. */
+class OverpassUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OverpassUnavailableError";
+  }
+}
+
+/** Force A-record lookups so broken runner IPv6 does not fail every connect. */
+function lookupIpv4(
+  hostname: string,
+  options: dns.LookupOneOptions | dns.LookupAllOptions | number | undefined,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | dns.LookupAddress[],
+    family?: number,
+  ) => void,
+): void {
+  const opts = typeof options === "object" && options !== null ? options : {};
+  const wantAll = "all" in opts && opts.all === true;
+  if (wantAll) {
+    dns.lookup(hostname, { family: 4, all: true, hints: opts.hints }, (error, addresses) => {
+      callback(error, addresses ?? []);
+    });
+    return;
+  }
+  dns.lookup(hostname, { family: 4, hints: opts.hints }, (error, address, family) => {
+    callback(error, address ?? "", family);
+  });
+}
+
+type OverpassHttpResult = { status: number; body: string };
+
+/**
+ * POST the Overpass query with Node's https client and IPv4-only DNS.
+ * Global fetch on Actions often hits AggregateError when AAAA records fail first.
+ */
+function postOverpass(endpoint: string, query: string, signal: AbortSignal): Promise<OverpassHttpResult> {
+  const url = new URL(endpoint);
+  const payload = new URLSearchParams({ data: query }).toString();
+  const transport = url.protocol === "https:" ? https : http;
+
+  return new Promise((resolvePromise, reject) => {
+    let settled = false;
+    const finish = (error?: Error, result?: OverpassHttpResult) => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolvePromise(result!);
+    };
+
+    const request = transport.request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port || (url.protocol === "https:" ? 443 : 80),
+        path: `${url.pathname}${url.search}`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          Accept: "application/json",
+          "User-Agent": USER_AGENT,
+          "Content-Length": Buffer.byteLength(payload),
+        },
+        lookup: lookupIpv4 as typeof dns.lookup,
+        timeout: OVERPASS_TIMEOUT_MS,
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        response.on("end", () => {
+          finish(undefined, {
+            status: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+      },
+    );
+
+    const onAbort = () => {
+      request.destroy();
+      finish(Object.assign(new Error(`${endpoint} aborted`), { name: "AbortError" }));
+    };
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    request.on("timeout", () => {
+      request.destroy();
+      finish(Object.assign(new Error(`${endpoint} timed out after ${OVERPASS_TIMEOUT_MS}ms`), { name: "TimeoutError" }));
+    });
+    request.on("error", (error) => {
+      finish(error);
+    });
+    request.write(payload);
+    request.end();
+  });
+}
+
 async function overpassOnce(endpoint: string, query: string): Promise<OsmElement[]> {
   let lastError = `${endpoint}: Overpass did not respond`;
   let networkAttempt = 0;
   let busyAttempt = 0;
 
   while (networkAttempt < NETWORK_ATTEMPTS || busyAttempt < BUSY_ATTEMPTS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), OVERPASS_TIMEOUT_MS);
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-          Accept: "application/json",
-          "User-Agent": USER_AGENT,
-        },
-        body: new URLSearchParams({ data: query }),
-        signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS),
-      });
-      const body = await response.text();
-      if (response.ok && looksLikeJsonObject(body)) {
-        const json = JSON.parse(body) as { elements?: OsmElement[] };
+      const response = await postOverpass(endpoint, query, controller.signal);
+      if (response.status > 0 && response.status < 400 && looksLikeJsonObject(response.body)) {
+        const json = JSON.parse(response.body) as { elements?: OsmElement[] };
         return json.elements ?? [];
       }
 
-      const snippet = body.slice(0, 180).replace(/\s+/g, " ").trim();
-      lastError = `${endpoint} HTTP ${response.status}: ${snippet}`;
+      const summary = summarizeOverpassBody(response.body) || response.body.slice(0, 180).replace(/\s+/g, " ").trim();
+      lastError = `${endpoint} HTTP ${response.status}: ${summary}`;
 
-      if (queryTooLarge(response.status, body) && response.status !== 429) {
+      if (queryTooLarge(response.status, response.body) && response.status !== 429) {
         throw new OverpassResponseError(lastError, true);
       }
 
-      if (isTransientOverpassBody(response.status, body)) {
+      if (isTransientOverpassBody(response.status, response.body)) {
         busyAttempt += 1;
         if (busyAttempt >= BUSY_ATTEMPTS) break;
-        // HTML / odd 200s: fail over quickly. Real 429/5xx: short polite backoff.
-        const wait = isHtmlBody(body) || (response.ok && !looksLikeJsonObject(body))
-          ? 1_200 * busyAttempt
-          : 3_000 * busyAttempt * busyAttempt;
+        const wait =
+          isHtmlBody(response.body) || (response.status === 200 && !looksLikeJsonObject(response.body))
+            ? 2_000 * busyAttempt
+            : 4_000 * busyAttempt * busyAttempt;
         console.warn(
           `${lastError}\nWaiting ${wait}ms before busy retry ${busyAttempt} of ${BUSY_ATTEMPTS - 1} on this host.`,
         );
@@ -284,19 +419,22 @@ async function overpassOnce(endpoint: string, query: string): Promise<OsmElement
 
       networkAttempt += 1;
       if (networkAttempt >= NETWORK_ATTEMPTS) break;
-      const wait = 1_500 * networkAttempt;
+      const wait = 2_000 * networkAttempt;
       console.warn(
         `${lastError}\nWaiting ${wait}ms before network retry ${networkAttempt} of ${NETWORK_ATTEMPTS - 1} on this host.`,
       );
       await sleep(wait);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  throw new Error(lastError);
+  throw new OverpassUnavailableError(lastError);
 }
 
 async function overpass(query: string): Promise<OsmElement[]> {
   let lastError = "Overpass did not respond";
+  let sawUnavailable = false;
   for (let index = 0; index < OVERPASS_URLS.length; index += 1) {
     const endpoint = OVERPASS_URLS[index];
     if (index > 0) {
@@ -309,6 +447,10 @@ async function overpass(query: string): Promise<OsmElement[]> {
     } catch (error) {
       lastError = error instanceof Error ? error.message : lastError;
       console.warn(lastError);
+      if (error instanceof OverpassUnavailableError) {
+        sawUnavailable = true;
+        continue;
+      }
       if (
         error instanceof OverpassResponseError &&
         error.fatal &&
@@ -318,8 +460,10 @@ async function overpass(query: string): Promise<OsmElement[]> {
         // City-wide query is too large for every host; let the caller split tiles.
         throw error;
       }
+      sawUnavailable = true;
     }
   }
+  if (sawUnavailable) throw new OverpassUnavailableError(lastError);
   throw new Error(lastError);
 }
 
@@ -672,6 +816,16 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
+  if (error instanceof OverpassUnavailableError) {
+    // Keep the checkpoint where it is. A red scheduled job helps nobody when
+    // every public mirror is busy; the next cron tick retries the same square.
+    console.warn(error.message);
+    console.warn(
+      "All Overpass mirrors were busy or unreachable. Checkpoint unchanged; try again on the next scheduled run.",
+    );
+    process.exitCode = 0;
+    return;
+  }
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });
