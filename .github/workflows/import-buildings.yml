@@ -1,6 +1,8 @@
-# OpenStreetMap import every 3 days. One grid square (or the leftover batch
-# from the last run), then it stops. The checkpoint lives in osm_import_state.
-# Does not scrape Google Maps.
+# Weekly OpenStreetMap import from the Geofabrik Thailand extract.
+# Downloads thailand-latest.osm.pbf, cuts Bangkok with osmium, and upserts
+# named residential buildings into Supabase. Soft-removes OSM ids missing
+# from the extract so reviews stay attached to buildings.id.
+#
 # Add repository secrets NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
 # before the scheduled run can write to the database.
 
@@ -10,33 +12,41 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Write JSON only. Does not write to Supabase.
+        description: Report counts only. Does not write to Supabase.
         type: boolean
         default: false
   schedule:
-    # 03:00 UTC is 10:00 in Bangkok. Day-of-month */3 ≈ every 3 days.
-    - cron: "0 3 */3 * *"
+    # 03:00 UTC Monday is 10:00 in Bangkok.
+    - cron: "0 3 * * 1"
 
 jobs:
   import:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install osmium-tool
+        run: sudo apt-get update && sudo apt-get install -y osmium-tool
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - run: npm ci
+
       - name: Import buildings
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NODE_OPTIONS: --dns-result-order=ipv4first
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            npm run import:buildings:daily -- --dry-run --out data/osm-buildings.json
+            npm run import:buildings -- --dry-run --out data/osm-buildings.json --keep-extract
           else
-            npm run import:buildings:daily
+            npm run import:buildings -- --keep-extract
           fi
+
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.dry_run }}
         with:
