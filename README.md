@@ -56,7 +56,7 @@ npm start
    - `SUPABASE_PROJECT_ID` — Project Settings → General → Reference ID
    - `SUPABASE_DB_PASSWORD` — Project Settings → Database → Database password
 
-   **Manual.** In the dashboard SQL Editor, run the files in `supabase/migrations/` **in order** (including later files such as `osm_import_state`, `building_images_and_avatars`, and `remove_fictional_samples`).
+   **Manual.** In the dashboard SQL Editor, run the files in `supabase/migrations/` **in order** (including later files such as `building_images_and_avatars`, `remove_fictional_samples`, and `geofabrik_import_tracking`).
 
 3. Copy `.env.example` to `.env.local` and fill in:
    - `NEXT_PUBLIC_SUPABASE_URL`
@@ -89,26 +89,24 @@ Posting a review requires sign-in. The review route is blocked in `middleware.ts
 
 ### Import buildings from OpenStreetMap
 
-Do not scrape Google Maps. The importer queries the public Overpass API for named residential buildings in the Bangkok admin area (`building=apartments|residential|condominium|dormitory`, similar `building:use` tags, and named `landuse=residential`). It sends a User-Agent, retries when Overpass is busy, and falls back to four tiles with a pause if the single query fails.
+Do not scrape Google Maps. The importer downloads the [Geofabrik Thailand extract](https://download.geofabrik.de/asia/thailand.html) (`.osm.pbf`), cuts it to the Bangkok bounding box with [osmium](https://osmcode.org/osmium-tool/), and keeps named residential buildings (`building=apartments|residential|condominium|dormitory`, `building=yes` with a residential `building:use`, and named `landuse=residential`). Install `osmium-tool` before running locally (`apt install osmium-tool` on Debian/Ubuntu).
 
 ```bash
-# Writes data/osm-buildings.json and does not touch the database.
+# Downloads the extract (first time), writes data/osm-buildings.json, does not touch the database.
 npm run import:buildings:dry
 
-# One full pass. Asks Overpass for the whole city. Needs the service role key.
+# Full write to Supabase. Needs the service role key.
 npm run import:buildings
 
-# One polite batch, then stop. It resumes where it stopped.
-npm run import:buildings:daily
+# Reuse a PBF already on disk:
+npm run import:buildings -- --dry-run --pbf data/geofabrik/thailand-latest.osm.pbf --skip-download
 ```
 
-Before the batch command, run `supabase/migrations/20251211120000_osm_import_state.sql` and `supabase/migrations/20251212140000_building_images_and_avatars.sql` in the SQL editor (or let `npm run db:push` / the migrate Action apply them). The first table is the import checkpoint. The second adds `buildings.image_url` (from OSM photo tags) and `profiles.avatar_url` (ready for Google profile photos). Each run asks Overpass for one square of Bangkok, writes at most 200 buildings, and saves the rest of that square for the next run. The same OpenStreetMap id is updated, not inserted twice. A different id with the same name within 60 metres is skipped. When the 42 squares are done, the next run starts at the first square and refreshes them. `--reset` starts over. `--max-buildings 100` changes the per-run cap.
+Apply migrations through `npm run db:push` or the migrate Action so `buildings` has `osm_version`, `last_seen_at`, and `removed_at` (see `supabase/migrations/20251230100000_geofabrik_import_tracking.sql`). The upsert key is `(source, source_id)`. Unchanged OSM versions are skipped; higher versions update; new ids insert; ids missing from the extract are soft-removed (`removed_at` set, row kept) so reviews stay attached. Soft-removed buildings are hidden from the directory and map. Each row stores the attribution `© OpenStreetMap contributors (ODbL)`.
 
-The landing page map is centered on Bangkok and pins the latest buildings that have coordinates. Labels prefer English. Click a pin for the name and average building score. Pins use a building-shaped marker; when OSM provided an `image` or Wikimedia Commons tag, that photo is stored on the row and shown on the pin.
+A full Bangkok run is on the order of a few thousand buildings after the residential/name filter (fine for the Supabase free tier). The landing page map pins recent buildings with coordinates. Labels prefer English. When OSM provided an `image` or Wikimedia Commons tag, that photo is stored on the row.
 
-The upsert key is `(source, source_id)`, so running it again updates the same rows. Each row stores the attribution `© OpenStreetMap contributors (ODbL)`. The footer shows © OpenStreetMap contributors.
-
-`.github/workflows/import-buildings.yml` runs that batch every 3 days at 10:00 Bangkok time, and you can start it by hand. Add the two secrets `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the GitHub repository first. The manual run has a dry-run option. The laptop command does the same job if you prefer to run it yourself.
+`.github/workflows/import-buildings.yml` runs the import weekly at 10:00 Bangkok time (Monday), and you can start it by hand. Add the two secrets `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the GitHub repository first. The manual run has a dry-run option that reports insert/update/skip/removal counts without writing.
 
 A later “add a building” box could use the **Google Places API** (Autocomplete) and store only the `place_id` plus the fields that request is allowed to cache. That is not scraping, and it is not built here. Missing buildings can be suggested from **Suggest a building**; an admin approves one in the SQL editor:
 

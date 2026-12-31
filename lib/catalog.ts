@@ -83,6 +83,7 @@ export async function loadDirectory(filters: { query?: string; district?: string
       .from("buildings")
       .select(BUILDING_COLUMNS, { count: "exact" })
       .eq("is_sample", false)
+      .is("removed_at", null)
       .order("name", { ascending: true })
       .limit(words.length > 0 ? SEARCH_FETCH : DIRECTORY_PAGE_SIZE);
     const clauses = searchClauses(words, withPrefix);
@@ -176,6 +177,7 @@ export async function getBuildingBySlug(slug: string): Promise<Building | null> 
     .select(BUILDING_COLUMNS)
     .eq("slug", slug)
     .eq("is_sample", false)
+    .is("removed_at", null)
     .maybeSingle();
   if (error) throw new Error(`Could not load that building: ${error.message}`);
   return data ? mapBuildingRow(data) : null;
@@ -195,6 +197,7 @@ export async function loadMapBuildings(): Promise<MapDirectoryBuilding[]> {
     .from("buildings")
     .select(BUILDING_COLUMNS)
     .eq("is_sample", false)
+    .is("removed_at", null)
     .not("lat", "is", null)
     .not("lng", "is", null)
     .order("updated_at", { ascending: false })
